@@ -1,5 +1,8 @@
-use std::path::PathBuf;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use base64::Engine;
@@ -62,48 +65,164 @@ pub fn get_platform_uuid() -> Result<String> {
     anyhow::bail!("IOPlatformUUID not found in ioreg output")
 }
 
-fn get_user_id_from_plist() -> Result<i64> {
-    let home = dirs::home_dir().context("No home directory")?;
+fn local_db_debug() -> bool {
+    std::env::var("OPENKAKAO_CLI_DEBUG").is_ok() || std::env::var("OPENKAKAO_RS_DEBUG").is_ok()
+}
 
-    // Strategy 1: Container preferences with hex suffix
+fn collect_kakao_plist_paths(home: &Path) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+
+    // Strategy 1: Container preferences (per-account hex-suffixed plists first,
+    // then com.kakao.KakaoTalkMac.plist, in deterministic order).
     let container_prefs =
         home.join("Library/Containers/com.kakao.KakaoTalkMac/Data/Library/Preferences");
     if container_prefs.exists() {
         if let Ok(entries) = std::fs::read_dir(&container_prefs) {
-            for entry in entries.flatten() {
-                let name = entry.file_name().to_string_lossy().to_string();
-                if name.starts_with("com.kakao.KakaoTalkMac.") && name.ends_with(".plist") {
-                    let path = entry.path();
-                    if let Ok(user_id) = extract_user_id_from_plist(&path) {
-                        return Ok(user_id);
+            let mut container_matches: Vec<(bool, String, PathBuf)> = entries
+                .flatten()
+                .filter_map(|entry| {
+                    let name = entry.file_name().to_string_lossy().to_string();
+                    if name.starts_with("com.kakao.KakaoTalkMac.") && name.ends_with(".plist") {
+                        let is_plain = name == "com.kakao.KakaoTalkMac.plist";
+                        Some((is_plain, name, entry.path()))
+                    } else {
+                        None
                     }
-                }
-            }
+                })
+                .collect();
+            container_matches.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+            paths.extend(container_matches.into_iter().map(|(_, _, path)| path));
         }
     }
 
     // Strategy 2: Global preferences
     let global_plist = home.join("Library/Preferences/com.kakao.KakaoTalkMac.plist");
     if global_plist.exists() {
-        if let Ok(user_id) = extract_user_id_from_plist(&global_plist) {
-            return Ok(user_id);
+        paths.push(global_plist);
+    }
+
+    paths
+}
+
+fn load_plist_dict(path: &Path) -> Result<plist::Dictionary> {
+    plist::Value::from_file(path)
+        .context("Failed to parse plist")?
+        .into_dictionary()
+        .context("Plist root is not a dictionary")
+}
+
+fn get_user_id_from_plist() -> Result<i64> {
+    let home = dirs::home_dir().context("No home directory")?;
+    let paths = collect_kakao_plist_paths(&home);
+    if paths.is_empty() {
+        anyhow::bail!(
+            "Could not extract KakaoTalk user ID from preferences \
+             (no com.kakao.KakaoTalkMac*.plist files found). \
+             Is KakaoTalk installed and logged in?"
+        );
+    }
+
+    let mut dicts = Vec::new();
+    for path in &paths {
+        match load_plist_dict(path) {
+            Ok(dict) => dicts.push((path.clone(), dict)),
+            Err(err) => {
+                if local_db_debug() {
+                    eprintln!("[local-db] skipping {}: {err}", path.display());
+                }
+            }
         }
     }
 
+    if dicts.is_empty() {
+        anyhow::bail!(
+            "Could not extract KakaoTalk user ID from preferences \
+             (failed to parse KakaoTalk preference plists). \
+             Is KakaoTalk installed and logged in?"
+        );
+    }
+
+    let saved_user_id = crate::credentials::load_credentials()
+        .ok()
+        .flatten()
+        .map(|c| c.user_id)
+        .filter(|&id| id > 0);
+
+    extract_user_id_from_dicts(&dicts, saved_user_id, SHA512_BRUTE_FORCE_BUDGET)
+}
+
+fn extract_user_id_from_dicts(
+    dicts: &[(PathBuf, plist::Dictionary)],
+    saved_user_id: Option<i64>,
+    sha512_budget: Duration,
+) -> Result<i64> {
+    // Pass 1: Run all cheap, exact strategies across every plist before
+    // attempting any SHA-512 pre-image search.
+    for (path, dict) in dicts {
+        if let Some(id) = extract_direct_user_id_from_dict(dict, saved_user_id) {
+            if local_db_debug() {
+                eprintln!(
+                    "[local-db] resolved userId directly from {}",
+                    path.display()
+                );
+            }
+            return Ok(id);
+        }
+    }
+
+    // Pass 2: Collect unique active-account SHA-512 hashes across all plists
+    // so the same hash present in both com.kakao.KakaoTalkMac.<HEX>.plist and
+    // com.kakao.KakaoTalkMac.plist is searched only once within a single budget.
+    let mut candidate_hashes = Vec::new();
+    let mut seen = HashSet::new();
+    for (_, dict) in dicts {
+        for hash in extract_active_account_hashes(dict) {
+            if seen.insert(hash.clone()) {
+                candidate_hashes.push(hash);
+            }
+        }
+    }
+
+    if candidate_hashes.is_empty() {
+        anyhow::bail!(
+            "Could not extract KakaoTalk user ID from preferences \
+             (no recognized user ID or active-account revision hash keys found). \
+             Is KakaoTalk installed and logged in?"
+        );
+    }
+
+    if local_db_debug() {
+        eprintln!(
+            "[local-db] searching {} unique active-account SHA-512 hash(es) across {} plist(s)",
+            candidate_hashes.len(),
+            dicts.len()
+        );
+    }
+
+    if let Some(id) =
+        recover_user_id_from_sha512_hashes_with_budget(&candidate_hashes, sha512_budget)
+    {
+        return Ok(id);
+    }
+
     anyhow::bail!(
-        "Could not extract KakaoTalk user ID from preferences. \
+        "Could not extract KakaoTalk user ID from preferences \
+         (active-account SHA-512 hash found, but preimage search timed out). \
          Is KakaoTalk installed and logged in?"
     )
 }
 
 fn dict_has_active_user_id(dict: &plist::Dictionary, user_id: i64) -> bool {
     let expected = hex::encode(sha2::Sha512::digest(user_id.to_string().as_bytes()));
-    extract_active_account_hash(dict).as_deref() == Some(expected.as_str())
+    extract_active_account_hashes(dict)
+        .iter()
+        .any(|h| h == &expected)
 }
 
-fn extract_user_id_from_plist(path: &std::path::Path) -> Result<i64> {
-    let dict: plist::Dictionary = plist::from_file(path).context("Failed to parse plist")?;
-
+fn extract_direct_user_id_from_dict(
+    dict: &plist::Dictionary,
+    saved_user_id: Option<i64>,
+) -> Option<i64> {
     // Strategy A: FSChatWindowTransparency keys → longest common suffix
     let prefix = "FSChatWindowTransparency";
     let suffixes: Vec<String> = dict
@@ -116,7 +235,7 @@ fn extract_user_id_from_plist(path: &std::path::Path) -> Result<i64> {
         // Each suffix is chatId + userId. Find the common tail.
         if let Some(common) = longest_common_suffix(&suffixes) {
             if let Ok(id) = common.parse::<i64>() {
-                return Ok(id);
+                return Some(id);
             }
         }
     }
@@ -125,11 +244,11 @@ fn extract_user_id_from_plist(path: &std::path::Path) -> Result<i64> {
     for key in &["userId", "user_id", "KAKAO_USER_ID", "userID"] {
         if let Some(val) = dict.get(key) {
             if let Some(n) = val.as_signed_integer() {
-                return Ok(n);
+                return Some(n);
             }
             if let Some(s) = val.as_string() {
                 if let Ok(n) = s.parse::<i64>() {
-                    return Ok(n);
+                    return Some(n);
                 }
             }
         }
@@ -148,113 +267,304 @@ fn extract_user_id_from_plist(path: &std::path::Path) -> Result<i64> {
     // a shared tail (e.g. 199453377 vs 23377 -> 3377) would parse into a wrong,
     // smaller userId and silently derive the wrong DB key.
     if let Some(id) = unique_user_id(&frame_suffixes) {
-        return Ok(id);
+        return Some(id);
     }
 
-    // Strategy D: KakaoTalk 26.7 uses opaque FSChatWindowFrame_* suffixes.
+    // Strategy D: KakaoTalk 26.7+ uses opaque FSChatWindowFrame_* suffixes.
     // Reuse a previously saved user ID only when it hashes to this plist's
     // active-account marker. Run this before brute force so larger IDs do not
     // exhaust the bounded search first.
-    if let Ok(Some(credentials)) = crate::credentials::load_credentials() {
-        if credentials.user_id > 0 && dict_has_active_user_id(&dict, credentials.user_id) {
-            return Ok(credentials.user_id);
+    if let Some(user_id) = saved_user_id {
+        if user_id > 0 && dict_has_active_user_id(dict, user_id) {
+            return Some(user_id);
         }
     }
 
-    // Strategy E: SHA-512 brute-force from revision key suffixes (last resort).
-    // Bounded by a wall-clock deadline so a missing/foreign hash cannot hang the CLI.
-    if let Some(hash) = extract_active_account_hash(&dict) {
-        if let Some(id) = recover_user_id_from_sha512(&hash) {
-            return Ok(id);
-        }
-    }
-
-    anyhow::bail!("No userId found in plist")
+    None
 }
 
 /// SHA-512 of "0" — the default/empty account hash.
 const EMPTY_ACCOUNT_HASH: &str =
     "31bca02094eb78126a517b206a88c73cfa9ec6f704c7030d18212cace820f025f00bf0ea68dbf3f3a5436ca63b53bf7bf80ad8d5de7d8359d0b7fed9dbc3ab99";
 
-/// Extract the active account's SHA-512 hash from revision keys.
-/// Keys like `DESIGNATEDFRIENDSREVISION:<sha512hex>` appear with non-zero values
-/// for the active account. SHA-512("0") is the default/empty account (skipped).
-fn extract_active_account_hash(dict: &plist::Dictionary) -> Option<String> {
-    let prefix = "DESIGNATEDFRIENDSREVISION:";
+fn is_sha512_hex(s: &str) -> bool {
+    s.len() == 128 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn is_revision_key_prefix(prefix: &str) -> bool {
+    prefix.len() >= 3
+        && prefix
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// Extract active account SHA-512 hashes from `<PREFIX>:<sha512hex>` keys,
+/// ordered from highest-confidence to lowest.
+///
+/// KakaoTalk stores per-account revision and config entries keyed by
+/// `<PREFIX>:<sha512(userId)>` in both `com.kakao.KakaoTalkMac.<HEX>.plist`
+/// (e.g. `DESIGNATEDFRIENDSREVISION:`, `SINCE:`, `PROFILELISTREVISION:`,
+/// `INVALIDMEDIAREVISION:`, `MIGRATEDVERSION:`) and
+/// `com.kakao.KakaoTalkMac.plist` (e.g. `GETCONFREVISON:`,
+/// `GETCONFREVISONBYMORESETTINGS:`, `DENYFILEEXTIONSIONREVISION:`).
+///
+/// `SHA-512("0")` is the default/empty account and is always skipped.
+/// Integer `0`, floats (which could coerce NaN/Inf), and booleans are ignored
+/// so inactive/default markers cannot falsely qualify an account.
+fn extract_active_account_hashes(dict: &plist::Dictionary) -> Vec<String> {
+    #[derive(Default)]
+    struct HashEvidence {
+        has_designated_friends: bool,
+        non_zero_int_keys: usize,
+        non_empty_payload_keys: usize,
+    }
+
+    let mut evidence: HashMap<String, HashEvidence> = HashMap::new();
+
     for (key, val) in dict {
-        if !key.starts_with(prefix) {
+        let Some((prefix, raw_hash)) = key.split_once(':') else {
+            continue;
+        };
+        if !is_revision_key_prefix(prefix) || !is_sha512_hex(raw_hash) {
             continue;
         }
-        let hash = &key[prefix.len()..];
+        let hash = raw_hash.to_ascii_lowercase();
         if hash == EMPTY_ACCOUNT_HASH {
             continue;
         }
-        // Only trust an integer revision counter. A float here would be coerced
-        // with a saturating `as i64` cast (NaN -> 0, 1e300 -> i64::MAX), which
-        // could wrongly select a hash and trigger the expensive brute force.
-        let non_zero = matches!(val, plist::Value::Integer(n) if n.as_signed().unwrap_or(0) != 0);
-        if non_zero {
-            return Some(hash.to_string());
+
+        // Only trust a non-zero integer revision counter (never coerce floats,
+        // where NaN -> 0 or 1e300 -> i64::MAX), or a non-empty string/data
+        // payload (e.g. MIGRATEDVERSION / GETCONFETC) as a fallback tier.
+        match val {
+            plist::Value::Integer(n) if n.as_signed().unwrap_or(0) != 0 => {
+                let entry = evidence.entry(hash).or_default();
+                entry.non_zero_int_keys += 1;
+                if prefix == "DESIGNATEDFRIENDSREVISION" {
+                    entry.has_designated_friends = true;
+                }
+            }
+            plist::Value::String(s) if !s.is_empty() => {
+                evidence.entry(hash).or_default().non_empty_payload_keys += 1;
+            }
+            plist::Value::Data(d) if !d.is_empty() => {
+                evidence.entry(hash).or_default().non_empty_payload_keys += 1;
+            }
+            _ => {}
         }
     }
-    None
+
+    let any_int_evidence = evidence.values().any(|e| e.non_zero_int_keys > 0);
+    let mut ranked: Vec<(String, HashEvidence)> = evidence
+        .into_iter()
+        .filter(|(_, e)| {
+            if any_int_evidence {
+                e.non_zero_int_keys > 0
+            } else {
+                e.non_empty_payload_keys > 0
+            }
+        })
+        .collect();
+
+    ranked.sort_by(|(hash_a, a), (hash_b, b)| {
+        b.has_designated_friends
+            .cmp(&a.has_designated_friends)
+            .then_with(|| b.non_zero_int_keys.cmp(&a.non_zero_int_keys))
+            .then_with(|| b.non_empty_payload_keys.cmp(&a.non_empty_payload_keys))
+            .then_with(|| hash_a.cmp(hash_b))
+    });
+
+    ranked.into_iter().map(|(hash, _)| hash).collect()
 }
 
 /// Wall-clock budget for the SHA-512 pre-image search. The search is a last
-/// resort and runs on the main thread, so it must not hang the CLI when the
-/// hash has no small pre-image (logged-out account, foreign hash, or a userId
-/// outside the scanned range).
-const SHA512_BRUTE_FORCE_BUDGET: std::time::Duration = std::time::Duration::from_secs(15);
+/// resort, so it must not hang the CLI when the hash has no pre-image inside
+/// the scanned range (logged-out account, foreign hash, or unusually large ID).
+const SHA512_BRUTE_FORCE_BUDGET: Duration = Duration::from_secs(15);
+const MAX_SHA512_USER_ID: i64 = 10_000_000_000;
+const SHA512_FAST_PATH_END: i64 = 20_000;
+const SHA512_CHUNK_SIZE: i64 = 250_000;
+const SHA512_STOP_CHECK_MASK: i64 = 0x3FFF;
 
-/// Recover a userId by brute-forcing the SHA-512 pre-image.
-/// KakaoTalk stores SHA-512(userId) in plist revision keys. userIds are small
-/// positive integers, so the real value is normally found quickly — but if it
-/// is not present in the scanned range the loop stops at the time budget rather
-/// than burning minutes of CPU.
-fn recover_user_id_from_sha512(hex_hash: &str) -> Option<i64> {
-    use sha2::Digest;
-
+fn decode_sha512_hex(hex_hash: &str) -> Option<[u8; 64]> {
     if hex_hash.len() != 128 {
         return None;
     }
 
     let mut target = [0u8; 64];
     for (i, chunk) in hex_hash.as_bytes().chunks(2).enumerate() {
-        if i >= 64 {
-            break;
-        }
         let s = std::str::from_utf8(chunk).ok()?;
         target[i] = u8::from_str_radix(s, 16).ok()?;
     }
+    Some(target)
+}
 
-    let start = std::time::Instant::now();
-    let mut i: i64 = 1;
-    while i <= 10_000_000_000 {
-        let mut hasher = sha2::Sha512::new();
-        hasher.update(i.to_string().as_bytes());
-        let result = hasher.finalize();
-        if result.as_slice() == target {
-            if std::env::var("OPENKAKAO_CLI_DEBUG").is_ok() {
-                eprintln!("[local-db] SHA-512 preimage found: userId={i}");
+/// Format a positive `i64` right-aligned into `buf`, returning the start index.
+#[inline]
+fn format_positive_decimal(mut n: i64, buf: &mut [u8; 20]) -> usize {
+    let mut pos = buf.len();
+    while n > 0 {
+        pos -= 1;
+        buf[pos] = b'0' + (n % 10) as u8;
+        n /= 10;
+    }
+    pos
+}
+
+/// Increment a positive right-aligned ASCII decimal integer in-place.
+#[inline]
+fn increment_decimal(buf: &mut [u8; 20], start: &mut usize) {
+    let mut pos = buf.len() - 1;
+    loop {
+        if buf[pos] < b'9' {
+            buf[pos] += 1;
+            return;
+        }
+        buf[pos] = b'0';
+        if pos == *start {
+            *start -= 1;
+            buf[*start] = b'1';
+            return;
+        }
+        pos -= 1;
+    }
+}
+
+fn search_sha512_range(
+    range_start: i64,
+    range_end: i64,
+    targets: &[[u8; 64]],
+    found_id: Option<&AtomicI64>,
+    start_time: Instant,
+    budget: Duration,
+) -> Option<i64> {
+    let mut buf = [0u8; 20];
+    let mut digit_start = format_positive_decimal(range_start, &mut buf);
+
+    for i in range_start..=range_end {
+        if (i - range_start) & SHA512_STOP_CHECK_MASK == 0 {
+            if let Some(flag) = found_id {
+                if flag.load(Ordering::Relaxed) != 0 {
+                    return None;
+                }
             }
+            if start_time.elapsed() >= budget {
+                return None;
+            }
+        }
+
+        let digest = sha2::Sha512::digest(&buf[digit_start..]);
+        if targets.iter().any(|t| digest.as_slice() == t.as_slice()) {
             return Some(i);
         }
-        // Check the deadline periodically to keep the hot loop tight.
-        if i % 1_000_000 == 0 && start.elapsed() >= SHA512_BRUTE_FORCE_BUDGET {
-            if std::env::var("OPENKAKAO_CLI_DEBUG").is_ok()
-                || std::env::var("OPENKAKAO_RS_DEBUG").is_ok()
-            {
-                eprintln!(
-                    "[local-db] SHA-512 userId search hit {}s budget at i={}, giving up",
-                    SHA512_BRUTE_FORCE_BUDGET.as_secs(),
-                    i
-                );
-            }
-            return None;
+
+        if i < range_end {
+            increment_decimal(&mut buf, &mut digit_start);
         }
-        i += 1;
+    }
+
+    None
+}
+
+fn record_min_positive(slot: &AtomicI64, candidate: i64) {
+    let mut current = slot.load(Ordering::Relaxed);
+    while current == 0 || candidate < current {
+        match slot.compare_exchange_weak(current, candidate, Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(_) => break,
+            Err(observed) => current = observed,
+        }
+    }
+}
+
+/// Recover a userId by searching for a SHA-512 pre-image across all candidate
+/// hashes in parallel using a zero-allocation ASCII decimal counter.
+fn recover_user_id_from_sha512_hashes_with_budget(
+    hex_hashes: &[String],
+    budget: Duration,
+) -> Option<i64> {
+    let targets: Vec<[u8; 64]> = hex_hashes
+        .iter()
+        .filter_map(|h| decode_sha512_hex(h))
+        .collect();
+    if targets.is_empty() {
+        return None;
+    }
+
+    let start = Instant::now();
+
+    // Fast path for tiny IDs without spawning worker threads.
+    if let Some(id) = search_sha512_range(1, SHA512_FAST_PATH_END, &targets, None, start, budget) {
+        if local_db_debug() {
+            eprintln!("[local-db] SHA-512 preimage found: userId={id}");
+        }
+        return Some(id);
+    }
+
+    if start.elapsed() >= budget {
+        return None;
+    }
+
+    let threads = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
+        .clamp(1, 16);
+    let next_start = AtomicI64::new(SHA512_FAST_PATH_END + 1);
+    let found_id = AtomicI64::new(0);
+
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            let targets = &targets;
+            let next_start = &next_start;
+            let found_id = &found_id;
+            scope.spawn(move || loop {
+                if found_id.load(Ordering::Relaxed) != 0 || start.elapsed() >= budget {
+                    break;
+                }
+                let chunk_start = next_start.fetch_add(SHA512_CHUNK_SIZE, Ordering::Relaxed);
+                if chunk_start > MAX_SHA512_USER_ID {
+                    break;
+                }
+                let chunk_end = (chunk_start + SHA512_CHUNK_SIZE - 1).min(MAX_SHA512_USER_ID);
+                if let Some(id) = search_sha512_range(
+                    chunk_start,
+                    chunk_end,
+                    targets,
+                    Some(found_id),
+                    start,
+                    budget,
+                ) {
+                    record_min_positive(found_id, id);
+                    break;
+                }
+            });
+        }
+    });
+
+    let id = found_id.load(Ordering::Relaxed);
+    if id > 0 {
+        if local_db_debug() {
+            eprintln!("[local-db] SHA-512 preimage found: userId={id}");
+        }
+        return Some(id);
+    }
+
+    if local_db_debug() {
+        let reached = next_start.load(Ordering::Relaxed).min(MAX_SHA512_USER_ID);
+        eprintln!(
+            "[local-db] SHA-512 userId search hit {}s budget near i={reached}, giving up",
+            budget.as_secs()
+        );
     }
     None
+}
+
+/// Recover a userId by brute-forcing a single SHA-512 pre-image.
+#[cfg(test)]
+fn recover_user_id_from_sha512(hex_hash: &str) -> Option<i64> {
+    recover_user_id_from_sha512_hashes_with_budget(
+        &[hex_hash.to_string()],
+        SHA512_BRUTE_FORCE_BUDGET,
+    )
 }
 
 /// Return the userId shared by every `FSChatWindowFrame_` suffix, but only when
@@ -441,21 +751,11 @@ pub struct LocalDbReader {
 }
 
 impl LocalDbReader {
-    pub fn open() -> Result<Self> {
-        let uuid = get_platform_uuid().context("Failed to get IOPlatformUUID")?;
-        let user_id = get_user_id_from_plist().context("Failed to get KakaoTalk user ID")?;
-
-        let db_name = derive_database_name(user_id, &uuid);
-        if std::env::var("OPENKAKAO_CLI_DEBUG").is_ok() {
-            eprintln!("[local-db] uuid={uuid} user_id={user_id} derived_db_name={db_name}");
-        }
-        let db_path =
-            find_database_path(&db_name).context("Failed to locate KakaoTalk local database")?;
-
-        let secure_key = derive_secure_key(user_id, &uuid);
+    fn open_with_resolved(user_id: i64, uuid: &str, db_path: &Path) -> Result<Self> {
+        let secure_key = derive_secure_key(user_id, uuid);
 
         let conn = Connection::open_with_flags(
-            &db_path,
+            db_path,
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )
         .with_context(|| format!("Failed to open database: {}", db_path.display()))?;
@@ -474,6 +774,20 @@ impl LocalDbReader {
         Ok(Self { conn })
     }
 
+    pub fn open() -> Result<Self> {
+        let uuid = get_platform_uuid().context("Failed to get IOPlatformUUID")?;
+        let user_id = get_user_id_from_plist().context("Failed to get KakaoTalk user ID")?;
+
+        let db_name = derive_database_name(user_id, &uuid);
+        if local_db_debug() {
+            eprintln!("[local-db] uuid={uuid} user_id={user_id} derived_db_name={db_name}");
+        }
+        let db_path =
+            find_database_path(&db_name).context("Failed to locate KakaoTalk local database")?;
+
+        Self::open_with_resolved(user_id, &uuid, &db_path)
+    }
+
     /// Check if the local database is accessible (for doctor command).
     pub fn check_access() -> Result<LocalDbStatus> {
         let home = dirs::home_dir().context("No home directory")?;
@@ -481,32 +795,26 @@ impl LocalDbReader {
             "Library/Containers/com.kakao.KakaoTalkMac/Data/Library/Application Support/com.kakao.KakaoTalkMac",
         );
 
-        let uuid_ok = get_platform_uuid().is_ok();
-        let user_id_ok = get_user_id_from_plist().is_ok();
+        let uuid = get_platform_uuid().ok();
+        let user_id = get_user_id_from_plist().ok();
         let container_exists = container_dir.exists();
 
-        let db_file = if uuid_ok && user_id_ok {
-            let uuid = get_platform_uuid().ok();
-            let uid = get_user_id_from_plist().ok();
-            if let (Some(u), Some(id)) = (uuid, uid) {
-                let name = derive_database_name(id, &u);
+        let db_file = match (uuid.as_deref(), user_id) {
+            (Some(u), Some(id)) => {
+                let name = derive_database_name(id, u);
                 find_database_path(&name).ok()
-            } else {
-                None
             }
-        } else {
-            None
+            _ => None,
         };
 
-        let decryptable = if db_file.is_some() {
-            Self::open().is_ok()
-        } else {
-            false
+        let decryptable = match (uuid.as_deref(), user_id, db_file.as_deref()) {
+            (Some(u), Some(id), Some(path)) => Self::open_with_resolved(id, u, path).is_ok(),
+            _ => false,
         };
 
         Ok(LocalDbStatus {
-            uuid_available: uuid_ok,
-            user_id_available: user_id_ok,
+            uuid_available: uuid.is_some(),
+            user_id_available: user_id.is_some(),
             container_exists,
             db_file_found: db_file.is_some(),
             db_path: db_file.map(|p| p.to_string_lossy().to_string()),
@@ -768,5 +1076,167 @@ mod tests {
         );
 
         assert!(!dict_has_active_user_id(&dict, user_id));
+    }
+
+    #[test]
+    fn decimal_counter_matches_to_string_across_rollovers() {
+        let mut buf = [0u8; 20];
+        let mut start = format_positive_decimal(1, &mut buf);
+        for n in 1..=10_005_i64 {
+            assert_eq!(std::str::from_utf8(&buf[start..]).unwrap(), n.to_string());
+            increment_decimal(&mut buf, &mut start);
+        }
+
+        for boundary in [999_999_i64, 99_999_999_i64, 9_999_999_999_i64] {
+            let mut b = [0u8; 20];
+            let mut s = format_positive_decimal(boundary, &mut b);
+            assert_eq!(std::str::from_utf8(&b[s..]).unwrap(), boundary.to_string());
+            increment_decimal(&mut b, &mut s);
+            assert_eq!(
+                std::str::from_utf8(&b[s..]).unwrap(),
+                (boundary + 1).to_string()
+            );
+        }
+    }
+
+    #[test]
+    fn sha512_recovery_finds_parallel_preimage() {
+        let target_id = SHA512_FAST_PATH_END + 37_543;
+        let hash = hex::encode(sha2::Sha512::digest(target_id.to_string().as_bytes()));
+        assert_eq!(recover_user_id_from_sha512(&hash), Some(target_id));
+    }
+
+    #[test]
+    fn extract_active_account_hashes_falls_back_to_other_revision_keys() {
+        let user_id = 199453377;
+        let hash = hex::encode(sha2::Sha512::digest(user_id.to_string().as_bytes()));
+        let upper_hash = hash.to_ascii_uppercase();
+        let mut dict = plist::Dictionary::new();
+        dict.insert(
+            format!("DESIGNATEDFRIENDSREVISION:{EMPTY_ACCOUNT_HASH}"),
+            plist::Value::Integer(1.into()),
+        );
+        dict.insert(
+            format!("DESIGNATEDFRIENDSREVISION:{hash}"),
+            plist::Value::Integer(0.into()),
+        );
+        dict.insert(
+            format!("GETCONFREVISON:{upper_hash}"),
+            plist::Value::Integer(42.into()),
+        );
+        dict.insert(
+            format!("SINCE:{hash}"),
+            plist::Value::Integer(1700000000.into()),
+        );
+
+        assert_eq!(extract_active_account_hashes(&dict), vec![hash.clone()]);
+        assert!(dict_has_active_user_id(&dict, user_id));
+    }
+
+    #[test]
+    fn extract_active_account_hashes_falls_back_to_string_and_data_keys() {
+        let user_id = 199453377;
+        let hash = hex::encode(sha2::Sha512::digest(user_id.to_string().as_bytes()));
+        let mut dict = plist::Dictionary::new();
+        dict.insert(
+            format!("GETCONFETC:{EMPTY_ACCOUNT_HASH}"),
+            plist::Value::Data(vec![1, 2, 3]),
+        );
+        dict.insert(
+            format!("MIGRATEDVERSION:{hash}"),
+            plist::Value::String("26.10.0".into()),
+        );
+
+        assert_eq!(extract_active_account_hashes(&dict), vec![hash]);
+        assert!(dict_has_active_user_id(&dict, user_id));
+    }
+
+    #[test]
+    fn extract_active_account_hashes_ignores_floats_booleans_and_zeros() {
+        let user_id = 199453377;
+        let hash = hex::encode(sha2::Sha512::digest(user_id.to_string().as_bytes()));
+        let mut dict = plist::Dictionary::new();
+        dict.insert(
+            format!("DESIGNATEDFRIENDSREVISION:{hash}"),
+            plist::Value::Real(f64::NAN),
+        );
+        dict.insert(format!("GETCONFREVISON:{hash}"), plist::Value::Real(1e300));
+        dict.insert(format!("NOTICE:{hash}"), plist::Value::Boolean(true));
+        dict.insert(format!("SINCE:{hash}"), plist::Value::Integer(0.into()));
+        dict.insert(
+            format!("MIGRATEDVERSION:{hash}"),
+            plist::Value::String(String::new()),
+        );
+
+        assert!(extract_active_account_hashes(&dict).is_empty());
+        assert!(!dict_has_active_user_id(&dict, user_id));
+    }
+
+    #[test]
+    fn extract_active_account_hashes_ranks_designated_friends_first() {
+        let h_active = hex::encode(sha2::Sha512::digest(b"111"));
+        let h_other = hex::encode(sha2::Sha512::digest(b"222"));
+        let mut dict = plist::Dictionary::new();
+        dict.insert(
+            format!("DESIGNATEDFRIENDSREVISION:{h_active}"),
+            plist::Value::Integer(5.into()),
+        );
+        dict.insert(
+            format!("GETCONFREVISON:{h_other}"),
+            plist::Value::Integer(10.into()),
+        );
+        dict.insert(format!("SINCE:{h_other}"), plist::Value::Integer(20.into()));
+
+        assert_eq!(
+            extract_active_account_hashes(&dict),
+            vec![h_active, h_other]
+        );
+    }
+
+    #[test]
+    fn extract_user_id_from_dicts_prefers_direct_strategy_across_all_plists() {
+        let unreachable_hash = hex::encode(sha2::Sha512::digest(b"99999999999999"));
+        let mut first = plist::Dictionary::new();
+        first.insert(
+            format!("GETCONFREVISON:{unreachable_hash}"),
+            plist::Value::Integer(1.into()),
+        );
+
+        let mut second = plist::Dictionary::new();
+        second.insert("KAKAO_USER_ID".into(), plist::Value::Integer(424242.into()));
+
+        let dicts = vec![
+            (PathBuf::from("first.plist"), first),
+            (PathBuf::from("second.plist"), second),
+        ];
+
+        // Even with a 1ms SHA-512 budget, Pass 1 finds the direct key in `second`
+        // without touching Pass 2.
+        let id = extract_user_id_from_dicts(&dicts, None, Duration::from_millis(1)).unwrap();
+        assert_eq!(id, 424242);
+    }
+
+    #[test]
+    fn collect_kakao_plist_paths_orders_hex_before_plain_and_global() {
+        let home = tempfile::tempdir().unwrap();
+        let container = home
+            .path()
+            .join("Library/Containers/com.kakao.KakaoTalkMac/Data/Library/Preferences");
+        let global = home.path().join("Library/Preferences");
+        std::fs::create_dir_all(&container).unwrap();
+        std::fs::create_dir_all(&global).unwrap();
+
+        let plain = container.join("com.kakao.KakaoTalkMac.plist");
+        let hex_a = container.join("com.kakao.KakaoTalkMac.0123456789ABCDEF.plist");
+        let hex_b = container.join("com.kakao.KakaoTalkMac.FEDCBA9876543210.plist");
+        let other = container.join("APMAnalyticsSuiteName.plist");
+        let global_plist = global.join("com.kakao.KakaoTalkMac.plist");
+
+        for p in [&plain, &hex_a, &hex_b, &other, &global_plist] {
+            std::fs::write(p, b"").unwrap();
+        }
+
+        let paths = collect_kakao_plist_paths(home.path());
+        assert_eq!(paths, vec![hex_a, hex_b, plain, global_plist]);
     }
 }

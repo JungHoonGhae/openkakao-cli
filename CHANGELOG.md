@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- **Local DB user ID recovery handles missing `DESIGNATEDFRIENDSREVISION` keys and larger user IDs** ([#93](https://github.com/JungHoonGhae/openkakao-cli/issues/93)). `get_user_id_from_plist` previously checked only `DESIGNATEDFRIENDSREVISION:<sha512>` and ran a single-threaded SHA-512 search with per-iteration `String` allocation (reaching only ~174M IDs in its 15 s budget on Apple Silicon). It now falls back across all active `<PREFIX>:<sha512>` keys in both `com.kakao.KakaoTalkMac.<HEX>.plist` and `com.kakao.KakaoTalkMac.plist`, deduplicates candidate hashes across plists, and searches with a zero-allocation parallel counter (~3.0B IDs in 15 s on Apple Silicon; ~0.25 s vs 3.56 s for a 41M ID). `doctor` also resolves the user ID and platform UUID once instead of repeating the lookup up to three times.
+
+### Notes
+- Verified against KakaoTalk 26.8.0 preferences and simulated 26.10 preference layouts; live KakaoTalk 26.10.0 plist verification is still pending (if 26.10 removed all `<PREFIX>:<sha512>` keys, a live key-name inspection is still needed). Note that `local-chats` and `local-read` on KakaoTalk 26.5+ remain subject to the separate SQLCipher key-derivation limitation (`ax-chats` / `ax-read` are the supported read commands).
+
 ## [1.19.4] - 2026-11-26
 
 ### Fixed
