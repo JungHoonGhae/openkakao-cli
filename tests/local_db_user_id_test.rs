@@ -195,3 +195,94 @@ fn direct_user_id_key_still_wins_without_saved_credentials() {
         "direct-key lookup must keep working: {status:?}"
     );
 }
+
+/// Regression test for #93: when `DESIGNATEDFRIENDSREVISION` is absent or zero
+/// (e.g. account has no designated friends, or only `com.kakao.KakaoTalkMac.plist`
+/// holds revision keys), recovery still succeeds via other `<PREFIX>:<sha512>`
+/// active-account keys such as `GETCONFREVISON` or `SINCE`.
+#[test]
+fn recovers_user_id_from_non_designated_revision_keys_across_both_plists() {
+    let home = tempfile::tempdir().unwrap();
+    let prefs = home
+        .path()
+        .join("Library/Containers/com.kakao.KakaoTalkMac/Data/Library/Preferences");
+    fs::create_dir_all(&prefs).unwrap();
+    fs::create_dir_all(home.path().join(
+        "Library/Containers/com.kakao.KakaoTalkMac/Data/Library/Application Support/com.kakao.KakaoTalkMac",
+    ))
+    .unwrap();
+
+    // Hex-suffixed plist with no DESIGNATEDFRIENDSREVISION key at all.
+    let hex_dict = plist::Dictionary::new();
+    plist::Value::Dictionary(hex_dict)
+        .to_file_binary(
+            prefs.join("com.kakao.KakaoTalkMac.0123456789ABCDEF0123456789ABCDEF01234567.plist"),
+        )
+        .unwrap();
+
+    // Plain container plist holding GETCONFREVISON:<sha512(userId)> (observed on 26.8+).
+    let user_id = 35_678_i64;
+    let mut plain_dict = plist::Dictionary::new();
+    plain_dict.insert(
+        format!("GETCONFREVISON:{}", sha512_hex(&user_id.to_string())),
+        plist::Value::Integer(7.into()),
+    );
+    plist::Value::Dictionary(plain_dict)
+        .to_file_binary(prefs.join("com.kakao.KakaoTalkMac.plist"))
+        .unwrap();
+
+    let status = check_access_as(
+        home.path(),
+        "26.10-layout plists with GETCONFREVISON in plain plist",
+    );
+
+    assert!(
+        status.user_id_available,
+        "non-designated revision keys in com.kakao.KakaoTalkMac.plist must recover user ID: {status:?}"
+    );
+}
+
+/// Saved credentials also verify against non-designated active-account keys
+/// when `DESIGNATEDFRIENDSREVISION` is zero or missing.
+#[test]
+fn saved_user_id_verifies_against_other_active_revision_keys() {
+    let home = tempfile::tempdir().unwrap();
+    let prefs = home
+        .path()
+        .join("Library/Containers/com.kakao.KakaoTalkMac/Data/Library/Preferences");
+    fs::create_dir_all(&prefs).unwrap();
+    fs::create_dir_all(home.path().join(
+        "Library/Containers/com.kakao.KakaoTalkMac/Data/Library/Application Support/com.kakao.KakaoTalkMac",
+    ))
+    .unwrap();
+
+    let user_id = 412_345_678_i64;
+    let mut dict = plist::Dictionary::new();
+    dict.insert(
+        format!(
+            "DESIGNATEDFRIENDSREVISION:{}",
+            sha512_hex(&user_id.to_string())
+        ),
+        plist::Value::Integer(0.into()),
+    );
+    dict.insert(
+        format!("PROFILELISTREVISION:{}", sha512_hex(&user_id.to_string())),
+        plist::Value::Integer(19.into()),
+    );
+    plist::Value::Dictionary(dict)
+        .to_file_binary(
+            prefs.join("com.kakao.KakaoTalkMac.0123456789ABCDEF0123456789ABCDEF01234567.plist"),
+        )
+        .unwrap();
+    write_saved_credentials(home.path(), user_id);
+
+    let status = check_access_as(
+        home.path(),
+        "saved ID verified via PROFILELISTREVISION when DESIGNATEDFRIENDSREVISION is 0",
+    );
+
+    assert!(
+        status.user_id_available,
+        "saved ID should verify against non-zero PROFILELISTREVISION marker: {status:?}"
+    );
+}
