@@ -1,0 +1,322 @@
+use std::path::Path;
+
+use openkakao_cli::ax_tree::{
+    button_with_shortcut, chat_row, check_composer_ready, check_menu_interference, composer_mode,
+    find_main_window, inspect_chat_window, member_count, message_from_row, mode_banner,
+    pick_chat_window, pick_delete_confirm, probe_selectors, saveable_file_card,
+    select_delete_menu_item, sheet_buttons, unknown_message, validate_chat_window_sheets,
+    verify_text_delivery, AxTreeNode, AxWindowSnapshot, ComposerMode, DeleteScope, DeliveryRow,
+};
+use openkakao_cli::error::{error_code, ErrorCode};
+use serde::Deserialize;
+
+fn load_fixture<T: for<'de> Deserialize<'de>>(name: &str) -> T {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/ax")
+        .join(name);
+    let raw = std::fs::read_to_string(&path)
+        .unwrap_or_else(|err| panic!("failed to read fixture {}: {err}", path.display()));
+    serde_json::from_str(&raw)
+        .unwrap_or_else(|err| panic!("failed to parse fixture {}: {err}", path.display()))
+}
+
+#[test]
+fn positive_chat_window_26_9_matches_composer_buttons_and_rows() {
+    let window: AxWindowSnapshot = load_fixture("chat_window_26_9.json");
+    assert_eq!(window.title.as_deref(), Some("Room-Alpha"));
+    assert_eq!(
+        pick_chat_window(std::slice::from_ref(&window), "Room-Alpha").unwrap(),
+        0
+    );
+
+    let inspected = inspect_chat_window(&window.root)
+        .unwrap()
+        .expect("chat window elements must resolve");
+    assert_eq!(inspected.input_field_id, 41);
+    assert_eq!(inspected.message_table_id, 4);
+    assert_eq!(inspected.send_button_id, Some(42));
+    assert_eq!(inspected.composer_mode, ComposerMode::Normal);
+    assert_eq!(inspected.composer_value.as_deref(), Some(""));
+    assert_eq!(inspected.send_button_enabled, Some(false));
+    assert_eq!(check_composer_ready(&window.root, false).unwrap(), None);
+    assert_eq!(button_with_shortcut(&window.root, "⌘O").unwrap(), Some(43));
+    assert_eq!(validate_chat_window_sheets(&window.root).unwrap(), None);
+
+    let mut buttons = Vec::new();
+    window.root.find_all("AXButton", &mut buttons);
+    let members = buttons
+        .iter()
+        .find_map(|b| b.title.as_deref().and_then(member_count));
+    assert_eq!(members, Some(4));
+
+    let table = window.root.find_first("AXTable").unwrap();
+    let center = table.center_x();
+    let mut rows = Vec::new();
+    table.find_all("AXRow", &mut rows);
+    let messages: Vec<_> = rows
+        .iter()
+        .filter_map(|row| message_from_row(row, center))
+        .collect();
+    assert_eq!(messages.len(), 3);
+    assert!(!messages[0].outgoing);
+    assert_eq!(messages[0].sender.as_deref(), Some("User-A"));
+    assert_eq!(messages[0].text, "Hello synthetic message");
+    assert!(messages[1].outgoing);
+    assert_eq!(messages[1].text, "Synthetic reply text");
+    assert!(messages[2].outgoing);
+    assert_eq!(messages[2].text, "[파일]");
+
+    // Verify threaded reply (댓글) and 1:1 reply (답장) modes on 26.9+.
+    assert_eq!(composer_mode(Some("답장 메시지 입력")), ComposerMode::Reply);
+    assert_eq!(composer_mode(Some("댓글 메시지 입력")), ComposerMode::Reply);
+    assert_eq!(composer_mode(Some("수정 메시지 입력")), ComposerMode::Edit);
+    assert_eq!(mode_banner("User-A에게 답장"), ComposerMode::Reply);
+    assert_eq!(mode_banner("User-A에게 댓글"), ComposerMode::Reply);
+    assert_eq!(mode_banner("메시지 수정"), ComposerMode::Edit);
+
+    let probes = probe_selectors(None, Some(&window.root));
+    assert!(probes.iter().all(|p| p.matched), "probes={probes:?}");
+}
+
+#[test]
+fn positive_chat_window_26_10_reads_file_card_and_unknown_fallback() {
+    let window: AxWindowSnapshot = load_fixture("chat_window_26_10_file_card.json");
+    let table = window.root.find_first("AXTable").unwrap();
+    let center = table.center_x();
+    let mut rows = Vec::new();
+    table.find_all("AXRow", &mut rows);
+    assert_eq!(rows.len(), 3);
+
+    // Row 0: 26.10 AXGroup("파일") card without 공유 button
+    let file_msg = message_from_row(rows[0], center).expect("26.10 file card must parse");
+    assert_eq!(file_msg.text, "[파일]");
+    assert!(!file_msg.outgoing);
+    assert_eq!(file_msg.sender.as_deref(), Some("User-A"));
+    assert_eq!(file_msg.time.as_deref(), Some("오후 1:08"));
+    assert!(saveable_file_card(rows[0]));
+
+    // Row 1: unknown kind (poll card) falls back to [알 수 없음], never silently skipped
+    assert!(message_from_row(rows[1], center).is_none());
+    let unknown = unknown_message(rows[1], center).expect("unknown card must surface");
+    assert_eq!(unknown.text, "[알 수 없음]");
+    assert!(!unknown.outgoing);
+    assert_eq!(unknown.sender.as_deref(), Some("User-B"));
+
+    // Row 2: date separator has neither profile button nor clock -> skipped
+    assert!(message_from_row(rows[2], center).is_none());
+    assert!(unknown_message(rows[2], center).is_none());
+}
+
+#[test]
+fn positive_chat_list_26_10_strips_kind_prefixes_and_reads_counts() {
+    let main_window: AxWindowSnapshot = load_fixture("chat_list_26_10_prefixes.json");
+    assert_eq!(
+        find_main_window(std::slice::from_ref(&main_window)).unwrap(),
+        0
+    );
+
+    let table = main_window.root.find_first("AXTable").unwrap();
+    let mut rows = Vec::new();
+    table.find_all("AXRow", &mut rows);
+    let parsed: Vec<_> = rows.iter().filter_map(|row| chat_row(row)).collect();
+    assert_eq!(parsed.len(), 3);
+
+    assert_eq!(parsed[0].name, "User-Self");
+    assert_eq!(parsed[0].unread, 0);
+    assert_eq!(parsed[0].members, None);
+    assert_eq!(parsed[0].preview, "Synthetic memo note");
+
+    assert_eq!(parsed[1].name, "Room-Open");
+    assert_eq!(parsed[1].members, Some(12));
+    assert_eq!(parsed[1].unread, 5);
+
+    assert_eq!(parsed[2].name, "Room-Team");
+    assert_eq!(parsed[2].members, Some(4));
+    assert_eq!(parsed[2].unread, 2);
+
+    let probes = probe_selectors(Some(&main_window.root), None);
+    assert!(probes.iter().all(|p| p.matched), "probes={probes:?}");
+}
+
+#[test]
+fn negative_chat_dialog_open_rejects_interactive_sheet_and_accepts_ack_only() {
+    #[derive(Deserialize)]
+    struct Fixture {
+        blocking_question_window: AxTreeNode,
+        ack_only_alert_window: AxTreeNode,
+    }
+    let fixture: Fixture = load_fixture("negative_chat_dialog_open.json");
+
+    let err = validate_chat_window_sheets(&fixture.blocking_question_window)
+        .expect_err("interactive 2-button sheet must fail with ChatDialogOpen");
+    assert_eq!(error_code(&err), Some(ErrorCode::ChatDialogOpen));
+
+    let ack = validate_chat_window_sheets(&fixture.ack_only_alert_window)
+        .expect("lone enabled 확인 alert is dismissable")
+        .expect("must return ok button id");
+    assert_eq!(ack.0, 13);
+}
+
+#[test]
+fn negative_composer_busy_rejects_draft_and_pending_reply_mode() {
+    #[derive(Deserialize)]
+    struct Fixture {
+        draft_present_window: AxTreeNode,
+        pending_reply_mode_window: AxTreeNode,
+    }
+    let fixture: Fixture = load_fixture("negative_composer_busy.json");
+
+    let draft_err = check_composer_ready(&fixture.draft_present_window, false)
+        .expect_err("unsent draft must refuse without --discard-draft");
+    assert_eq!(error_code(&draft_err), Some(ErrorCode::ComposerBusy));
+    assert_eq!(
+        check_composer_ready(&fixture.draft_present_window, true).unwrap(),
+        Some("synthetic unsent draft text".to_string())
+    );
+
+    let reply_err = check_composer_ready(&fixture.pending_reply_mode_window, false)
+        .expect_err("pending reply mode must fail with ComposerBusy");
+    assert_eq!(error_code(&reply_err), Some(ErrorCode::ComposerBusy));
+}
+
+#[test]
+fn negative_delivery_uncertain_rejects_unproven_commits() {
+    #[derive(Deserialize)]
+    struct Case {
+        before: Vec<DeliveryRow>,
+        after: Vec<DeliveryRow>,
+        appended_start: Option<usize>,
+        composer_value: Option<String>,
+    }
+    #[derive(Deserialize)]
+    struct Fixture {
+        target: String,
+        duplicate_unchanged: Case,
+        composer_not_cleared: Case,
+        incoming_only_same_text: Case,
+        positive_verified: Case,
+    }
+    let fixture: Fixture = load_fixture("negative_delivery_uncertain.json");
+
+    for (label, case) in [
+        ("duplicate_unchanged", &fixture.duplicate_unchanged),
+        ("composer_not_cleared", &fixture.composer_not_cleared),
+        ("incoming_only_same_text", &fixture.incoming_only_same_text),
+    ] {
+        let err = verify_text_delivery(
+            &case.before,
+            &case.after,
+            case.appended_start,
+            &fixture.target,
+            case.composer_value.as_deref(),
+        )
+        .expect_err(&format!("{label} must fail with DeliveryUncertain"));
+        assert_eq!(
+            error_code(&err),
+            Some(ErrorCode::DeliveryUncertain),
+            "case={label}"
+        );
+    }
+
+    verify_text_delivery(
+        &fixture.positive_verified.before,
+        &fixture.positive_verified.after,
+        fixture.positive_verified.appended_start,
+        &fixture.target,
+        fixture.positive_verified.composer_value.as_deref(),
+    )
+    .expect("positive verified case must succeed");
+}
+
+#[test]
+fn negative_chat_window_not_open_rejects_substring_title() {
+    #[derive(Deserialize)]
+    struct Fixture {
+        target: String,
+        windows: Vec<AxWindowSnapshot>,
+    }
+    let fixture: Fixture = load_fixture("negative_chat_window_not_open.json");
+
+    let err = pick_chat_window(&fixture.windows, &fixture.target)
+        .expect_err("substring match must fail with ChatWindowNotOpen");
+    assert_eq!(error_code(&err), Some(ErrorCode::ChatWindowNotOpen));
+}
+
+#[test]
+fn negative_chat_ambiguous_rejects_duplicate_exact_titles() {
+    #[derive(Deserialize)]
+    struct Fixture {
+        target: String,
+        windows: Vec<AxWindowSnapshot>,
+    }
+    let fixture: Fixture = load_fixture("negative_chat_ambiguous.json");
+
+    let err = pick_chat_window(&fixture.windows, &fixture.target)
+        .expect_err("two exact-title windows must fail with ChatAmbiguous");
+    assert_eq!(error_code(&err), Some(ErrorCode::ChatAmbiguous));
+}
+
+#[test]
+fn negative_delete_unavailable_rejects_missing_scope_and_mismatched_sheet() {
+    #[derive(Deserialize)]
+    struct Fixture {
+        memo_or_expired_menu_items: Vec<String>,
+        mismatched_scope_sheet: AxTreeNode,
+    }
+    let fixture: Fixture = load_fixture("negative_delete_unavailable.json");
+
+    let err = select_delete_menu_item(&fixture.memo_or_expired_menu_items, DeleteScope::Everyone)
+        .expect_err("absent Everyone item must fail with DeleteUnavailable");
+    assert_eq!(error_code(&err), Some(ErrorCode::DeleteUnavailable));
+    assert_eq!(
+        select_delete_menu_item(&fixture.memo_or_expired_menu_items, DeleteScope::Me).unwrap(),
+        3
+    );
+
+    let texts = fixture.mismatched_scope_sheet.static_texts();
+    let buttons: Vec<_> = sheet_buttons(&fixture.mismatched_scope_sheet)
+        .into_iter()
+        .map(|(_, b)| b)
+        .collect();
+    assert_eq!(
+        pick_delete_confirm(&texts, &buttons, DeleteScope::Everyone),
+        None,
+        "Me-headed confirmation must never confirm Everyone delete"
+    );
+    assert_eq!(
+        pick_delete_confirm(&texts, &buttons, DeleteScope::Me),
+        Some(1)
+    );
+}
+
+#[test]
+fn negative_user_active_menu_rejects_interference_and_allows_resting_cursor() {
+    #[derive(Deserialize)]
+    struct Case {
+        name: String,
+        preexisting_menu_windows: usize,
+        cursor_over_menu: bool,
+        idle_secs: Option<u64>,
+        expect_user_active: bool,
+    }
+    #[derive(Deserialize)]
+    struct Fixture {
+        cases: Vec<Case>,
+    }
+    let fixture: Fixture = load_fixture("negative_user_active_menu.json");
+    assert_eq!(fixture.cases.len(), 4);
+
+    for case in &fixture.cases {
+        let res = check_menu_interference(
+            case.preexisting_menu_windows,
+            case.cursor_over_menu,
+            case.idle_secs,
+        );
+        if case.expect_user_active {
+            let err = res.expect_err(&format!("{} must fail with UserActive", case.name));
+            assert_eq!(error_code(&err), Some(ErrorCode::UserActive));
+        } else {
+            res.unwrap_or_else(|e| panic!("{} must pass: {e:#}", case.name));
+        }
+    }
+}

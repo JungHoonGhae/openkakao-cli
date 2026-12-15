@@ -1,0 +1,36 @@
+{
+  "blocking_question_window": {
+    "id": 1,
+    "role": "AXWindow",
+    "title": "Room-Alpha",
+    "children": [
+      {
+        "id": 2,
+        "role": "AXSheet",
+        "default_button_id": 5,
+        "cancel_button_id": 4,
+        "children": [
+          { "id": 3, "role": "AXStaticText", "value": "합성 확인 질문: 계속 진행하시겠습니까?" },
+          { "id": 4, "role": "AXButton", "title": "취소", "enabled": true },
+          { "id": 5, "role": "AXButton", "title": "확인", "enabled": true }
+        ]
+      }
+    ]
+  },
+  "ack_only_alert_window": {
+    "id": 10,
+    "role": "AXWindow",
+    "title": "Room-Alpha",
+    "children": [
+      {
+        "id": 11,
+        "role": "AXSheet",
+        "default_button_id": 13,
+        "children": [
+          { "id": 12, "role": "AXStaticText", "value": "예상하지 못한 오류가 발생했습니다." },
+          { "id": 13, "role": "AXButton", "title": "확인", "enabled": true }
+        ]
+      }
+    ]
+  }
+}

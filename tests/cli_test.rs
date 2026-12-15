@@ -137,7 +137,19 @@ fn mark_read_without_args_fails() {
 
 #[test]
 fn doctor_json_outputs_valid_json() {
-    let output = cmd().args(["--json", "doctor"]).output().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let xdg_config = home.path().join(".config");
+    let xdg_state = home.path().join(".local/state");
+    let xdg_data = home.path().join(".local/share");
+    let output = cmd()
+        .env("HOME", home.path())
+        .env("XDG_CONFIG_HOME", &xdg_config)
+        .env("XDG_STATE_HOME", &xdg_state)
+        .env("XDG_DATA_HOME", &xdg_data)
+        .env("OPENKAKAO_SKIP_LIVE_AX", "1")
+        .args(["--json", "doctor"])
+        .output()
+        .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
     let parsed: serde_json::Value =
         serde_json::from_str(&stdout).expect("doctor --json output should be valid JSON");
@@ -153,7 +165,12 @@ fn doctor_json_outputs_valid_json() {
 
 #[test]
 fn auth_status_json_outputs_valid_json() {
-    let output = cmd().args(["--json", "auth-status"]).output().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let output = cmd()
+        .env("HOME", home.path())
+        .args(["--json", "auth-status"])
+        .output()
+        .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
     let parsed: serde_json::Value =
         serde_json::from_str(&stdout).expect("auth-status --json output should be valid JSON");
@@ -169,7 +186,12 @@ fn auth_status_json_outputs_valid_json() {
 
 #[test]
 fn cache_stats_json_outputs_valid_json() {
-    let output = cmd().args(["--json", "cache-stats"]).output().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let output = cmd()
+        .env("HOME", home.path())
+        .args(["--json", "cache-stats"])
+        .output()
+        .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
     let parsed: serde_json::Value =
         serde_json::from_str(&stdout).expect("cache-stats --json output should be valid JSON");

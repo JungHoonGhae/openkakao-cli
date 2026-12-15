@@ -4,7 +4,6 @@ mod ax_send;
 mod commands;
 mod config;
 mod credentials;
-mod error;
 mod export;
 mod local_db;
 mod loco;
@@ -17,6 +16,8 @@ mod rest;
 mod safe_send;
 mod state;
 mod util;
+
+use openkakao_cli::{ax_tree, error};
 
 use std::io;
 use std::sync::atomic::Ordering;

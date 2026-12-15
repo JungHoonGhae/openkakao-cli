@@ -1,0 +1,40 @@
+{
+  "target": "synthetic ping",
+  "duplicate_unchanged": {
+    "before": [
+      { "text": "synthetic ping", "outgoing": true }
+    ],
+    "after": [
+      { "text": "synthetic ping", "outgoing": true }
+    ],
+    "appended_start": 1,
+    "composer_value": ""
+  },
+  "composer_not_cleared": {
+    "before": [],
+    "after": [
+      { "text": "synthetic ping", "outgoing": true }
+    ],
+    "appended_start": 0,
+    "composer_value": "synthetic ping"
+  },
+  "incoming_only_same_text": {
+    "before": [],
+    "after": [
+      { "text": "synthetic ping", "outgoing": false }
+    ],
+    "appended_start": 0,
+    "composer_value": ""
+  },
+  "positive_verified": {
+    "before": [
+      { "text": "synthetic ping", "outgoing": true }
+    ],
+    "after": [
+      { "text": "synthetic ping", "outgoing": true },
+      { "text": "synthetic ping", "outgoing": true }
+    ],
+    "appended_start": 1,
+    "composer_value": ""
+  }
+}

@@ -1,0 +1,75 @@
+{
+  "title": "Room-Beta",
+  "subrole": "AXStandardWindow",
+  "minimized": false,
+  "on_active_space": true,
+  "root": {
+    "id": 1,
+    "role": "AXWindow",
+    "title": "Room-Beta",
+    "frame": { "x": 0.0, "y": 0.0, "width": 800.0, "height": 700.0 },
+    "children": [
+      {
+        "id": 2,
+        "role": "AXTable",
+        "frame": { "x": 0.0, "y": 40.0, "width": 800.0, "height": 520.0 },
+        "children": [
+          {
+            "id": 10,
+            "role": "AXRow",
+            "frame": { "x": 0.0, "y": 50.0, "width": 800.0, "height": 110.0 },
+            "children": [
+              {
+                "id": 11,
+                "role": "AXCell",
+                "children": [
+                  { "id": 12, "role": "AXButton", "description": "프로필", "frame": { "x": 10.0, "y": 55.0, "width": 40.0, "height": 40.0 } },
+                  { "id": 13, "role": "AXStaticText", "value": "User-A", "frame": { "x": 60.0, "y": 55.0, "width": 120.0, "height": 18.0 } },
+                  {
+                    "id": 14,
+                    "role": "AXGroup",
+                    "description": "파일",
+                    "frame": { "x": 60.0, "y": 78.0, "width": 240.0, "height": 75.0 },
+                    "children": [
+                      { "id": 15, "role": "AXStaticText", "value": "sample.zip", "frame": { "x": 70.0, "y": 82.0, "width": 120.0, "height": 18.0 } },
+                      { "id": 16, "role": "AXStaticText", "value": "유효기간: ~2026. 12. 31.", "frame": { "x": 70.0, "y": 100.0, "width": 140.0, "height": 16.0 } },
+                      { "id": 17, "role": "AXStaticText", "value": "용량: 12.0MB", "frame": { "x": 70.0, "y": 116.0, "width": 120.0, "height": 16.0 } },
+                      { "id": 18, "role": "AXButton", "description": "저장", "enabled": true, "frame": { "x": 70.0, "y": 134.0, "width": 40.0, "height": 20.0 } },
+                      { "id": 19, "role": "AXButton", "description": "다른 이름으로 저장", "enabled": true, "frame": { "x": 160.0, "y": 134.0, "width": 80.0, "height": 20.0 } }
+                    ]
+                  },
+                  { "id": 20, "role": "AXStaticText", "value": "오후 1:08", "frame": { "x": 310.0, "y": 130.0, "width": 60.0, "height": 16.0 } }
+                ]
+              }
+            ]
+          },
+          {
+            "id": 30,
+            "role": "AXRow",
+            "frame": { "x": 0.0, "y": 170.0, "width": 800.0, "height": 90.0 },
+            "children": [
+              {
+                "id": 31,
+                "role": "AXCell",
+                "children": [
+                  { "id": 32, "role": "AXButton", "description": "프로필", "frame": { "x": 10.0, "y": 175.0, "width": 40.0, "height": 40.0 } },
+                  { "id": 33, "role": "AXStaticText", "value": "User-B", "frame": { "x": 60.0, "y": 175.0, "width": 60.0, "height": 18.0 } },
+                  { "id": 34, "role": "AXGroup", "description": "투표", "frame": { "x": 60.0, "y": 195.0, "width": 240.0, "height": 50.0 } },
+                  { "id": 35, "role": "AXStaticText", "value": "오후 2:01", "frame": { "x": 310.0, "y": 230.0, "width": 50.0, "height": 16.0 } }
+                ]
+              }
+            ]
+          },
+          {
+            "id": 40,
+            "role": "AXRow",
+            "frame": { "x": 0.0, "y": 270.0, "width": 800.0, "height": 28.0 },
+            "children": [
+              { "id": 41, "role": "AXStaticText", "value": "2026년 12월 1일 화요일" }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

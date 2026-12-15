@@ -94,6 +94,12 @@ jobs:
           key: cargo-macos-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: cargo-macos-${{ runner.os }}-
 
+      - name: Cargo clippy (macOS)
+        run: cargo clippy --manifest-path "$MANIFEST" -- -D warnings
+
+      - name: Cargo test (macOS)
+        run: cargo test --lib --bins --test ax_tree_fixture_test --manifest-path "$MANIFEST"
+
       - name: Build release
         run: cargo build --release --manifest-path "$MANIFEST"
 

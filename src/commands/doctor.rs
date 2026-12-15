@@ -269,26 +269,36 @@ pub fn cmd_doctor(
     }
 
     // 2. KakaoTalk process running
-    let pgrep_output = std::process::Command::new("pgrep")
-        .args(["-x", "KakaoTalk"])
-        .output();
-    match pgrep_output {
-        Ok(output) if output.status.success() => {
-            let pids = String::from_utf8_lossy(&output.stdout).trim().to_string();
-            checks.push(Check {
-                name: "KakaoTalk process".into(),
-                status: CheckStatus::Ok,
-                detail: format!("Running (PID: {})", pids.replace('\n', ", ")),
-                ..Default::default()
-            });
-        }
-        _ => {
-            checks.push(Check {
-                name: "KakaoTalk process".into(),
-                status: CheckStatus::Warn,
-                detail: "Not running. Start KakaoTalk to refresh tokens.".into(),
-                ..Default::default()
-            });
+    let skip_live_ax = std::env::var_os("OPENKAKAO_SKIP_LIVE_AX").is_some();
+    if skip_live_ax {
+        checks.push(Check {
+            name: "KakaoTalk process".into(),
+            status: CheckStatus::Warn,
+            detail: "Skipped (OPENKAKAO_SKIP_LIVE_AX is set)".into(),
+            ..Default::default()
+        });
+    } else {
+        let pgrep_output = std::process::Command::new("pgrep")
+            .args(["-x", "KakaoTalk"])
+            .output();
+        match pgrep_output {
+            Ok(output) if output.status.success() => {
+                let pids = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                checks.push(Check {
+                    name: "KakaoTalk process".into(),
+                    status: CheckStatus::Ok,
+                    detail: format!("Running (PID: {})", pids.replace('\n', ", ")),
+                    ..Default::default()
+                });
+            }
+            _ => {
+                checks.push(Check {
+                    name: "KakaoTalk process".into(),
+                    status: CheckStatus::Warn,
+                    detail: "Not running. Start KakaoTalk to refresh tokens.".into(),
+                    ..Default::default()
+                });
+            }
         }
     }
 
@@ -296,7 +306,16 @@ pub fn cmd_doctor(
     // windows reached on other Spaces, chat-list search field, and (with
     // --chat) the open chat window.
     // Read-only: nothing is pressed, opened, or raised.
-    checks.extend(ax_checks(chat));
+    if skip_live_ax {
+        checks.push(Check {
+            name: "Accessibility".into(),
+            status: CheckStatus::Warn,
+            detail: "Skipped (OPENKAKAO_SKIP_LIVE_AX is set)".into(),
+            ..Default::default()
+        });
+    } else {
+        checks.extend(ax_checks(chat));
+    }
     checks.push(Check {
         name: "AX send gate".into(),
         status: if config.safety.allow_ax_send

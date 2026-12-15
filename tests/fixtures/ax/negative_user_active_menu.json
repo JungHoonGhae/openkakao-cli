@@ -1,0 +1,32 @@
+{
+  "cases": [
+    {
+      "name": "preexisting_menu_blocks",
+      "preexisting_menu_windows": 1,
+      "cursor_over_menu": false,
+      "idle_secs": 30,
+      "expect_user_active": true
+    },
+    {
+      "name": "active_hand_cursor_over_menu_blocks",
+      "preexisting_menu_windows": 0,
+      "cursor_over_menu": true,
+      "idle_secs": 0,
+      "expect_user_active": true
+    },
+    {
+      "name": "unknown_idle_cursor_over_menu_blocks",
+      "preexisting_menu_windows": 0,
+      "cursor_over_menu": true,
+      "idle_secs": null,
+      "expect_user_active": true
+    },
+    {
+      "name": "resting_cursor_on_idle_mac_allows",
+      "preexisting_menu_windows": 0,
+      "cursor_over_menu": true,
+      "idle_secs": 30,
+      "expect_user_active": false
+    }
+  ]
+}
