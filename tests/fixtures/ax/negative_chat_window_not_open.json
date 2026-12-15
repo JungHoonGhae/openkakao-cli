@@ -1,0 +1,18 @@
+{
+  "target": "Room-Alpha",
+  "windows": [
+    {
+      "title": "카카오톡",
+      "identifier": "Main Window",
+      "minimized": false,
+      "on_active_space": true,
+      "root": { "id": 1, "role": "AXWindow", "identifier": "Main Window", "title": "카카오톡" }
+    },
+    {
+      "title": "Room-Alpha Group",
+      "minimized": false,
+      "on_active_space": true,
+      "root": { "id": 2, "role": "AXWindow", "title": "Room-Alpha Group" }
+    }
+  ]
+}

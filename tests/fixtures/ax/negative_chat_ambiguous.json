@@ -1,0 +1,17 @@
+{
+  "target": "Room-Alpha",
+  "windows": [
+    {
+      "title": "Room-Alpha",
+      "minimized": false,
+      "on_active_space": true,
+      "root": { "id": 1, "role": "AXWindow", "title": "Room-Alpha" }
+    },
+    {
+      "title": "Room-Alpha",
+      "minimized": false,
+      "on_active_space": false,
+      "root": { "id": 2, "role": "AXWindow", "title": "Room-Alpha" }
+    }
+  ]
+}

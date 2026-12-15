@@ -123,7 +123,9 @@ pub fn cmd_ax_search(opts: AxSearchOptions) -> Result<()> {
     let messages = messages?;
     let hits = search(&messages, opts.query, opts.limit);
     if opts.json {
-        crate::util::output_json(&serde_json::json!({
+        crate::util::output_untrusted_json(&serde_json::json!({
+            "content_trust": "untrusted_external",
+            "untrusted_fields": ["chat_name", "matches[].user", "matches[].message"],
             "chat_name": opts.chat_name,
             "query": opts.query,
             "searched": messages.len(),
@@ -137,16 +139,22 @@ pub fn cmd_ax_search(opts: AxSearchOptions) -> Result<()> {
             esc(opts.query)
         );
     } else {
+        let mut lines = Vec::new();
         for m in &hits {
             let text = m.message.split_whitespace().collect::<Vec<_>>().join(" ");
-            println!(
+            lines.push(format!(
                 "[{}] {}: {}",
                 esc(&m.date),
                 esc(&m.user),
                 esc(&truncate(&text, 200))
-            );
+            ));
         }
-        println!("\n{} of {} messages match", hits.len(), messages.len());
+        lines.push(format!(
+            "\n{} of {} messages match",
+            hits.len(),
+            messages.len()
+        ));
+        crate::util::output_untrusted_text(&lines.join("\n"));
     }
     Ok(())
 }

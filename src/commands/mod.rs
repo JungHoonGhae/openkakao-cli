@@ -1,5 +1,6 @@
 pub mod analytics;
 pub mod auth;
+pub mod ax_capture;
 pub mod ax_export;
 pub mod ax_friends;
 pub mod ax_login;

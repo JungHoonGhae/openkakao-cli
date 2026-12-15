@@ -1,0 +1,56 @@
+{
+  "title": "카카오톡",
+  "identifier": "Main Window",
+  "subrole": "AXStandardWindow",
+  "minimized": false,
+  "on_active_space": true,
+  "root": {
+    "id": 1,
+    "role": "AXWindow",
+    "identifier": "Main Window",
+    "title": "카카오톡",
+    "frame": { "x": 0.0, "y": 0.0, "width": 400.0, "height": 760.0 },
+    "children": [
+      { "id": 2, "role": "AXButton", "identifier": "chatrooms", "description": "채팅", "enabled": true },
+      { "id": 3, "role": "AXButton", "description": "검색", "enabled": true },
+      {
+        "id": 4,
+        "role": "AXTable",
+        "frame": { "x": 60.0, "y": 80.0, "width": 340.0, "height": 680.0 },
+        "children": [
+          {
+            "id": 10,
+            "role": "AXRow",
+            "children": [
+              { "id": 11, "role": "AXStaticText", "value": "나와의 채팅, User-Self", "frame": { "x": 80.0, "y": 100.0, "width": 160.0, "height": 18.0 } },
+              { "id": 12, "role": "AXStaticText", "value": "오후 3:14", "frame": { "x": 310.0, "y": 100.0, "width": 60.0, "height": 16.0 } },
+              { "id": 13, "role": "AXTextArea", "value": "Synthetic memo note" }
+            ]
+          },
+          {
+            "id": 20,
+            "role": "AXRow",
+            "children": [
+              { "id": 21, "role": "AXStaticText", "value": "오픈채팅, Room-Open", "frame": { "x": 80.0, "y": 160.0, "width": 160.0, "height": 18.0 } },
+              { "id": 22, "role": "AXStaticText", "value": "12", "frame": { "x": 245.0, "y": 161.0, "width": 20.0, "height": 16.0 } },
+              { "id": 23, "role": "AXStaticText", "value": "어제", "frame": { "x": 320.0, "y": 160.0, "width": 40.0, "height": 16.0 } },
+              { "id": 24, "role": "AXStaticText", "value": "5", "frame": { "x": 330.0, "y": 182.0, "width": 24.0, "height": 18.0 } },
+              { "id": 25, "role": "AXTextArea", "value": "Synthetic open preview" }
+            ]
+          },
+          {
+            "id": 30,
+            "role": "AXRow",
+            "children": [
+              { "id": 31, "role": "AXStaticText", "value": "Room-Team", "frame": { "x": 80.0, "y": 220.0, "width": 120.0, "height": 18.0 } },
+              { "id": 32, "role": "AXStaticText", "value": "4", "frame": { "x": 205.0, "y": 220.0, "width": 18.0, "height": 16.0 } },
+              { "id": 33, "role": "AXStaticText", "value": "오전 11:00", "frame": { "x": 300.0, "y": 220.0, "width": 70.0, "height": 16.0 } },
+              { "id": 34, "role": "AXStaticText", "value": "2", "frame": { "x": 330.0, "y": 242.0, "width": 20.0, "height": 18.0 } },
+              { "id": 35, "role": "AXTextArea", "value": "Synthetic team update" }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

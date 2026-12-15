@@ -42,6 +42,9 @@ pub(crate) enum AxDeliveryOutcome {
     Uncertain { reason: String },
 }
 
+pub(crate) use crate::ax_tree::DeleteScope;
+use crate::ax_tree::{self, ComposerMode, SheetButton};
+
 /// One message bubble scraped from a chat window's AX message list.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -53,6 +56,17 @@ pub struct AxMessage {
     pub sender: Option<String>,
     pub text: String,
     pub outgoing: bool,
+}
+
+impl From<ax_tree::AxMessageData> for AxMessage {
+    fn from(data: ax_tree::AxMessageData) -> Self {
+        Self {
+            time: data.time,
+            sender: data.sender,
+            text: data.text,
+            outgoing: data.outgoing,
+        }
+    }
 }
 
 /// What `ax-read` sees of a chat: its member count (a group chat's
@@ -69,14 +83,7 @@ pub struct ChatView {
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn member_count(button_title: &str) -> Option<u32> {
-    button_title
-        .trim()
-        .strip_prefix("대화상대")?
-        .trim()
-        .strip_suffix('명')?
-        .trim()
-        .parse()
-        .ok()
+    ax_tree::member_count(button_title)
 }
 
 /// KakaoTalk names the sender only on the first bubble of a run, so the
@@ -234,35 +241,17 @@ pub(crate) fn picked_row(
 /// watermark (`--match` is written without it).
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn same_text(bubble: &str, text: &str) -> bool {
-    let bare = |t: &str| {
-        t.strip_suffix(crate::util::WATERMARK)
-            .unwrap_or(t)
-            .to_string()
-    };
-    bare(bubble) == bare(text)
+    ax_tree::same_text(bubble, text)
 }
 
-/// KakaoTalk folds a long message behind 전체보기: the bubble's AX text is
-/// the first 500 UTF-16 units and `…` (26.8, measured 2026-11-07). The floor
-/// keeps a short bubble that happens to end in `…` from matching.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-const FOLDED_BUBBLE_MIN_UTF16: usize = 400;
-
-/// Whether a bubble shows `sent`: the whole text, or KakaoTalk's folded
-/// preview of it.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn bubble_shows(bubble: &str, sent: &str) -> bool {
-    bubble == sent
-        || folded_prefix(bubble)
-            .is_some_and(|prefix| sent.len() > prefix.len() && sent.starts_with(prefix))
+    ax_tree::bubble_shows(bubble, sent)
 }
 
-/// The visible part of a bubble KakaoTalk folded behind 전체보기.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn folded_prefix(bubble: &str) -> Option<&str> {
-    bubble
-        .strip_suffix('…')
-        .filter(|prefix| prefix.encode_utf16().count() >= FOLDED_BUBBLE_MIN_UTF16)
+    ax_tree::folded_prefix(bubble)
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -310,10 +299,7 @@ pub(crate) fn is_verified_delivery(
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-const FILE_BUBBLE_PLACEHOLDER: &str = "[파일]";
-/// `ax-read`'s text for a message row of a kind it does not know.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-const UNKNOWN_BUBBLE_PLACEHOLDER: &str = "[알 수 없음]";
+const FILE_BUBBLE_PLACEHOLDER: &str = ax_tree::FILE_BUBBLE_PLACEHOLDER;
 
 /// The chat name in a chat-list row's label. KakaoTalk 26.10 puts the chat's
 /// kind before the name of the memo chat and of open chats ("나와의 채팅,
@@ -321,10 +307,7 @@ const UNKNOWN_BUBBLE_PLACEHOLDER: &str = "[알 수 없음]";
 /// search carry the name alone.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn chat_name_in_list(label: &str) -> &str {
-    ["나와의 채팅, ", "오픈채팅, "]
-        .iter()
-        .find_map(|kind| label.strip_prefix(kind))
-        .unwrap_or(label)
+    ax_tree::chat_name_in_list(label)
 }
 
 /// What `local-send-file` / `local-send-photo` deliver. Photos keep their
@@ -629,48 +612,10 @@ fn should_restore_focus(previous: Option<i32>, current: Option<i32>, kakao_pid: 
 /// Whether an `AXStaticText` value is KakaoTalk's upload-progress label. A file
 /// still uploading shows its name, this label and a 취소 button; the share
 /// button, size and validity appear only once the upload is done.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn is_uploading_label(value: &str) -> bool {
-    let value = value.trim().trim_end_matches(['…', '.']).trim();
-    matches!(value, "업로드 중" | "Uploading" | "uploading")
-}
-
-/// Whether an `AXStaticText` value is a message's clock label ("오후 5:18",
-/// "14:32", "2:05 PM"), as opposed to a file name, size or other text.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn is_clock_label(value: &str) -> bool {
-    clock_of(value).is_some()
-}
-
-/// The clock of a time label. In a group chat it can carry how many members
-/// have not read the message yet on the line above: "2\n오후 4:07" (26.8,
-/// measured 2026-11-07).
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn clock_of(value: &str) -> Option<&str> {
-    let value = value.trim();
-    let (unread, clock) = value.rsplit_once('\n').unwrap_or(("", value));
-    let unread = unread.trim();
-    (unread.bytes().all(|byte| byte.is_ascii_digit()) && is_bare_clock(clock)).then(|| clock.trim())
-}
-
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn is_bare_clock(value: &str) -> bool {
-    let mut rest = value.trim();
-    for marker in ["오전", "오후", "AM", "PM", "am", "pm"] {
-        rest = rest
-            .strip_prefix(marker)
-            .or_else(|| rest.strip_suffix(marker))
-            .map(str::trim)
-            .unwrap_or(rest);
-    }
-    let Some((hours, minutes)) = rest.split_once(':') else {
-        return false;
-    };
-    let digits = |text: &str, max: usize| {
-        !text.is_empty() && text.len() <= max && text.bytes().all(|byte| byte.is_ascii_digit())
-    };
-    digits(hours, 2) && minutes.len() == 2 && digits(minutes, 2)
-}
+#[cfg(test)]
+use crate::ax_tree::{
+    clock_of, is_cancel_title, is_clock_label, is_uploading_label, preview_send_count,
+};
 
 /// The single window a signed-out KakaoTalk shows (it reuses the
 /// `Main Window` identifier). Only `로그인` is verified on 26.9.
@@ -711,7 +656,7 @@ pub(crate) fn is_dismissable_login_sheet(texts: &[String]) -> bool {
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn is_login_window_title(title: &str) -> bool {
-    matches!(title.trim(), "로그인" | "Login" | "Log In")
+    ax_tree::is_login_window_title(title)
 }
 
 /// Center of an AX frame in global display coordinates. Displays above or
@@ -722,108 +667,17 @@ fn frame_center(x: f64, y: f64, width: f64, height: f64) -> Option<(f64, f64)> {
     (finite && width >= 1.0 && height >= 1.0).then(|| (x + width / 2.0, y + height / 2.0))
 }
 
-/// Localized (ko/en) titles of the native open panel's and KakaoTalk's
-/// preview's buttons. A Korean macOS shows `취소` / `열기`.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-const CANCEL_TITLES: &[&str] = &["취소", "Cancel"];
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-const OPEN_TITLES: &[&str] = &["열기", "Open"];
+const OPEN_TITLES: &[&str] = ax_tree::OPEN_TITLES;
 
-/// One button of a sheet, as seen when choosing the preview's send button.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct SheetButton {
-    pub title: Option<String>,
-    pub enabled: bool,
-    /// The sheet's `AXDefaultButton`.
-    pub is_default: bool,
-    /// The sheet's `AXCancelButton`, or a localized Cancel title.
-    pub is_cancel: bool,
-}
-
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn is_cancel_title(title: Option<&str>) -> bool {
-    title.is_some_and(|title| CANCEL_TITLES.contains(&title.trim()))
-}
-
-/// Whether a sheet over a chat window only acknowledges something: exactly
-/// one enabled button titled 확인/OK and nothing to choose, like KakaoTalk
-/// 26.8's "예상하지 못한 오류가 발생했습니다." or "파일 전송 · 전송 불가" alerts
-/// left behind by a failed upload (measured 2026-11-07). Pressing it decides
-/// nothing, so a send may dismiss it; any other sheet is a human's question.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn is_acknowledgement_only(buttons: &[SheetButton]) -> bool {
-    matches!(buttons, [only] if only.enabled
-        && matches!(only.title.as_deref().map(str::trim), Some("확인" | "OK")))
+    ax_tree::is_acknowledgement_only(buttons)
 }
 
-/// The attachment count in a preview send title: `1개 전송` (Korean
-/// KakaoTalk 26.9) or `Send 1 files` (English, #57).
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn preview_send_count(title: &str) -> Option<u32> {
-    let title = title.trim();
-    if let Some(count) = title.strip_suffix("개 전송") {
-        return count.trim().parse().ok();
-    }
-    let rest = title.strip_prefix("Send ")?;
-    let count = rest
-        .strip_suffix(" files")
-        .or_else(|| rest.strip_suffix(" file"))?;
-    count.trim().parse().ok()
-}
-
-/// Choose KakaoTalk's attachment-preview send button. Only a cancellable
-/// sheet that is not the open panel itself (no 열기/Open button) qualifies,
-/// so an error alert's lone OK or the panel's Open are never chosen. Then a
-/// unique enabled button titled `N개 전송` / `Send N files` with N = 1 (any
-/// other N refuses: more than this file is staged), else a send-like title
-/// (`…전송…`, `…보내…`, `Send…`) that is the sheet's default or unique. An
-/// alert's default `확인` is never chosen.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn pick_preview_send_button(buttons: &[SheetButton]) -> Option<usize> {
-    let title = |button: &SheetButton| button.title.as_deref().unwrap_or("").trim().to_string();
-    let is_open_panel = buttons
-        .iter()
-        .any(|button| OPEN_TITLES.contains(&title(button).as_str()));
-    if is_open_panel
-        || !buttons
-            .iter()
-            .any(|button| button.enabled && button.is_cancel)
-    {
-        return None;
-    }
-    let candidates: Vec<usize> = buttons
-        .iter()
-        .enumerate()
-        .filter(|(_, button)| button.enabled && !button.is_cancel)
-        .map(|(index, _)| index)
-        .collect();
-    let unique = |matches: &dyn Fn(&SheetButton) -> bool| {
-        let mut found = candidates
-            .iter()
-            .copied()
-            .filter(|&index| matches(&buttons[index]));
-        match (found.next(), found.next()) {
-            (Some(index), None) => Some(index),
-            _ => None,
-        }
-    };
-    let counted: Vec<(usize, u32)> = candidates
-        .iter()
-        .filter_map(|&index| {
-            preview_send_count(&title(&buttons[index])).map(|count| (index, count))
-        })
-        .collect();
-    match counted.as_slice() {
-        [(index, 1)] => return Some(*index),
-        [] => {}
-        _ => return None,
-    }
-    let send_like = |button: &SheetButton| {
-        let title = title(button);
-        title.starts_with("Send") || title.contains("전송") || title.contains("보내")
-    };
-    unique(&|button| button.is_default && send_like(button)).or_else(|| unique(&send_like))
+    ax_tree::pick_preview_send_button(buttons)
 }
 
 /// A standard folder the open panel's sidebar lists, which the AX-only file
@@ -1106,45 +960,14 @@ fn pick_bubble(bubbles: &[(String, bool)], target: &BubbleTarget, own_only: bool
     }
 }
 
-/// What the composer is doing, from its `AXDescription` (KakaoTalk 26.9:
-/// `메시지 입력`, `답장 메시지 입력`, `수정 메시지 입력`).
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ComposerMode {
-    Normal,
-    Reply,
-    Edit,
-    Unknown,
-}
-
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn composer_mode(description: Option<&str>) -> ComposerMode {
-    match description.map(str::trim) {
-        Some(description)
-            if description.ends_with("답장 메시지 입력")
-                || description.ends_with("댓글 메시지 입력") =>
-        {
-            ComposerMode::Reply
-        }
-        Some(description) if description.ends_with("수정 메시지 입력") => ComposerMode::Edit,
-        Some("메시지 입력") => ComposerMode::Normal,
-        _ => ComposerMode::Unknown,
-    }
+    ax_tree::composer_mode(description)
 }
 
-/// The banner KakaoTalk shows above the composer in reply (`나에게 답장`,
-/// `<이름>에게 답장`; chats that name it 댓글 show `<이름>에게 댓글`) or edit
-/// (`메시지 수정`) mode.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn mode_banner(text: &str) -> ComposerMode {
-    let text = text.trim();
-    if text.ends_with("에게 답장") || text.ends_with("에게 댓글") {
-        ComposerMode::Reply
-    } else if text == "메시지 수정" {
-        ComposerMode::Edit
-    } else {
-        ComposerMode::Unknown
-    }
+    ax_tree::mode_banner(text)
 }
 
 /// An edit is proven when an outgoing bubble now reads `new` and is marked
@@ -1167,59 +990,13 @@ fn edit_verified(
     edited_now && outgoing_with(after, old) + 1 == outgoing_with(before, old)
 }
 
-/// What `local-delete` removes, named as KakaoTalk 26.8 names the bubble-menu
-/// item. KakaoTalk itself decides which of the two it offers: 모든 대화
-/// 상대에게서 삭제 only for your own messages within 24 hours of sending
-/// (KakaoTalk 25.7+, 5 minutes before) and never in the memo chat, so the menu,
-/// not a copy of that policy, is what decides (measured 2026-11-07).
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum DeleteScope {
-    Everyone,
-    Me,
-}
-
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-impl DeleteScope {
-    pub(crate) fn menu_item(self) -> &'static str {
-        match self {
-            Self::Everyone => "모든 대화 상대에게서 삭제",
-            Self::Me => "나에게서만 삭제",
-        }
-    }
-
-    pub(crate) fn as_str(self) -> &'static str {
-        match self {
-            Self::Everyone => "everyone",
-            Self::Me => "me",
-        }
-    }
-}
-
-/// The 삭제 button of KakaoTalk's delete confirmation ("나에게서만 삭제 ·
-/// 현재 사용중인 기기에서만 삭제됩니다." 취소/삭제), only when the sheet is
-/// headed by exactly the requested scope and has one enabled 삭제.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn pick_delete_confirm(
     texts: &[String],
     buttons: &[SheetButton],
     scope: DeleteScope,
 ) -> Option<usize> {
-    if !texts.iter().any(|text| text.trim() == scope.menu_item()) {
-        return None;
-    }
-    let deletes: Vec<usize> = buttons
-        .iter()
-        .enumerate()
-        .filter(|(_, button)| {
-            button.enabled && button.title.as_deref().map(str::trim) == Some("삭제")
-        })
-        .map(|(index, _)| index)
-        .collect();
-    match deletes.as_slice() {
-        [index] => Some(*index),
-        _ => None,
-    }
+    ax_tree::pick_delete_confirm(texts, buttons, scope)
 }
 
 /// A delete took effect when the newest rows hold exactly one fewer bubble
@@ -1248,6 +1025,15 @@ pub(crate) enum AxCheckStatus {
     Ok,
     Warn,
     Fail,
+}
+
+/// Read-only raw AX tree capture handed straight into `evidence::build_evidence_bundle`
+/// (which enforces fail-closed redaction before any bytes hit disk).
+#[derive(Debug, Default)]
+pub(crate) struct AxCaptureRaw {
+    pub main_window: Option<ax_tree::AxWindowSnapshot>,
+    pub chat_window: Option<ax_tree::AxWindowSnapshot>,
+    pub limitations: Vec<String>,
 }
 
 /// One read-only AX readiness check for `doctor` and `init`.
@@ -2466,7 +2252,7 @@ mod match_tests {
 #[cfg(target_os = "macos")]
 mod imp {
 
-    use std::collections::HashSet;
+    use std::collections::{HashMap, HashSet};
     use std::io::Read;
     use std::process::{Child, Command, Stdio};
     use std::thread::sleep;
@@ -2496,6 +2282,7 @@ mod imp {
     // exact-match text stay testable wherever the crate's CI runs.
     use super::{AxMessage, ChatView};
     use super::{FILE_PICKER_READY_TIMEOUT, OPEN_CHAT_TIMEOUT, PHOTO_BUBBLE_PLACEHOLDER};
+    use crate::ax_tree;
     use crate::error::{coded, error_code, ErrorCode};
 
     const KAKAOTALK_BUNDLE_ID: &str = "com.kakao.KakaoTalkMac";
@@ -2966,53 +2753,41 @@ mod imp {
     /// seen to steal the user's foreground, so that is reported (with a fix)
     /// instead. A signed-out KakaoTalk shows one `로그인` window that reuses
     /// the main window's identifier.
+    fn window_metadata(app: &AXUIElement, window: &AXUIElement) -> ax_tree::AxWindowSnapshot {
+        ax_tree::AxWindowSnapshot {
+            title: window.title().map(|t| t.to_string()).ok(),
+            identifier: attr_as_string(window, "AXIdentifier"),
+            subrole: attr_as_string(window, "AXSubrole"),
+            minimized: attr_as_bool(window, "AXMinimized") == Some(true),
+            on_active_space: on_this_space(app, window),
+            root: ax_tree::AxTreeNode {
+                role: "AXWindow".to_string(),
+                identifier: attr_as_string(window, "AXIdentifier"),
+                ..Default::default()
+            },
+        }
+    }
+
     fn find_main_window(app: &AXUIElement) -> Result<AXUIElement> {
         let windows = listed_windows(app)?;
-        let title_of = |window: &AXUIElement| window.title().map(|t| t.to_string()).ok();
+        let listed_meta: Vec<ax_tree::AxWindowSnapshot> =
+            windows.iter().map(|w| window_metadata(app, w)).collect();
+        match ax_tree::find_main_window(&listed_meta) {
+            Ok(index) => return Ok(windows[index].clone()),
+            Err(err) if error_code(&err) != Some(ErrorCode::MainWindowNotVisible) => {
+                return Err(err);
+            }
+            Err(_) => {}
+        }
+
         let is_main = |window: &AXUIElement| {
             attr_as_string(window, "AXIdentifier").as_deref() == Some(MAIN_WINDOW_IDENTIFIER)
         };
-        let signed_out = || {
-            coded(
-                ErrorCode::KakaotalkSignedOut,
-                "KakaoTalk is signed out (its only window is the 로그인 sign-in window)",
-            )
-        };
-        let window = match windows.iter().find(|w| is_main(w)) {
-            Some(window) => window.clone(),
-            None => {
-                if windows
-                    .iter()
-                    .any(|w| title_of(w).is_some_and(|t| super::is_login_window_title(&t)))
-                {
-                    return Err(signed_out());
-                }
-                swept_windows(app, &windows, is_main)
-                    .into_iter()
-                    .find(|w| is_main(w))
-                    .ok_or_else(|| {
-                        coded(
-                            ErrorCode::MainWindowNotVisible,
-                            "could not find KakaoTalk's main chat-list window (closed, or on another Space where no Accessibility client has seen it yet)",
-                        )
-                    })?
-            }
-        };
-        if title_of(&window).is_some_and(|t| super::is_login_window_title(&t)) {
-            return Err(signed_out());
-        }
-
-        // A minimized window is listed by AXWindows on any Space, but
-        // restoring it via AXMinimized=false was observed to bring KakaoTalk
-        // to the foreground, so it is deliberately not restored.
-        if attr_as_bool(&window, "AXMinimized") == Some(true) {
-            return Err(coded(
-                ErrorCode::MainWindowMinimized,
-                "KakaoTalk's main chat-list window is minimized",
-            ));
-        }
-
-        Ok(window)
+        let swept = swept_windows(app, &windows, is_main);
+        let swept_meta: Vec<ax_tree::AxWindowSnapshot> =
+            swept.iter().map(|w| window_metadata(app, w)).collect();
+        let index = ax_tree::find_main_window(&swept_meta)?;
+        Ok(swept[index].clone())
     }
 
     /// A single recursive snapshot of an AX subtree, capturing each node's
@@ -3024,12 +2799,18 @@ mod imp {
     /// overlapping subtrees, which is what made opening a chat row take ~9s
     /// against an 84-row chat list before this change.
     struct AxNode {
+        id: u64,
         element: AXUIElement,
         role: String,
+        subrole: Option<String>,
+        identifier: Option<String>,
         value: Option<String>,
         help: Option<String>,
         description: Option<String>,
         title: Option<String>,
+        enabled: Option<bool>,
+        value_settable: Option<bool>,
+        actions: Vec<String>,
         position_x: Option<f64>,
         position_y: Option<f64>,
         width: Option<f64>,
@@ -3037,9 +2818,17 @@ mod imp {
         children: Vec<AxNode>,
     }
 
+    /// Pure cross-platform `AxTreeNode` paired with a side table of live
+    /// `AXUIElement` handles keyed by node id for macOS action execution.
+    struct CapturedTree {
+        root: ax_tree::AxTreeNode,
+        elements: HashMap<u64, AXUIElement>,
+    }
+
     struct SnapshotBudget {
         started_at: Instant,
         nodes: usize,
+        next_id: u64,
         visited: HashSet<usize>,
         /// Every admitted element, kept alive for the walk. `visited` compares
         /// object addresses, and a fresh `AXChildren` copy reuses the address
@@ -3054,10 +2843,17 @@ mod imp {
             Self {
                 started_at: Instant::now(),
                 nodes: 0,
+                next_id: 1,
                 visited: HashSet::new(),
                 retained: Vec::new(),
                 exhausted: false,
             }
+        }
+
+        fn alloc_id(&mut self) -> u64 {
+            let id = self.next_id;
+            self.next_id = self.next_id.saturating_add(1);
+            id
         }
 
         /// Count `element` against the budget; `false` means skip it (already
@@ -3123,6 +2919,13 @@ mod imp {
             .map(|value| value.to_string())
     }
 
+    fn bool_in(values: &CFArray<CFType>, index: isize) -> Option<bool> {
+        values
+            .get(index)
+            .and_then(|value| value.downcast::<CFBoolean>())
+            .map(bool::from)
+    }
+
     /// Wrap an `AXChildren` value under the get rule (retain), the same +1
     /// semantics the typed `.children()` accessor gives. `ConcreteCFType` is
     /// only implemented for the untyped `CFArray<*const c_void>`.
@@ -3169,8 +2972,16 @@ mod imp {
     }
 
     fn snapshot_with(root: &AXUIElement, prune_tables: bool) -> Result<AxNode> {
+        snapshot_with_options(root, prune_tables, false)
+    }
+
+    fn snapshot_with_options(
+        root: &AXUIElement,
+        prune_tables: bool,
+        capture_actions: bool,
+    ) -> Result<AxNode> {
         let mut budget = SnapshotBudget::new();
-        let node = snapshot_bounded(root, 0, &mut budget, prune_tables);
+        let node = snapshot_bounded(root, 0, &mut budget, prune_tables, capture_actions);
         budget.check()?;
         Ok(node)
     }
@@ -3180,9 +2991,11 @@ mod imp {
         depth: usize,
         budget: &mut SnapshotBudget,
         prune_tables: bool,
+        capture_actions: bool,
     ) -> AxNode {
+        let id = budget.alloc_id();
         if !budget.admit(root, depth) {
-            return AxNode::leaf(root, String::new());
+            return AxNode::leaf(id, root, String::new());
         }
         // Order matters: these indices are read back positionally below.
         let Some(values) = copy_attributes(
@@ -3196,11 +3009,14 @@ mod imp {
                 "AXPosition",
                 "AXSize",
                 "AXTitle",
+                "AXIdentifier",
+                "AXSubrole",
+                "AXEnabled",
             ],
         ) else {
             // Rare: the batch call failed for this element. Keep a leaf with
             // just the role so one failed call doesn't drop the whole subtree.
-            return AxNode::leaf(root, role(root));
+            return AxNode::leaf(id, root, role(root));
         };
         if budget.started_at.elapsed() >= SNAPSHOT_MAX_DURATION {
             budget.exhausted = true;
@@ -3218,23 +3034,49 @@ mod imp {
         let has_size = value_of(6, kAXValueTypeCGSize, (&mut size as *mut CGSize).cast());
 
         let node_role = string_in(&values, 0).unwrap_or_default();
+        let value_settable = if node_role == "AXTextArea" && prune_tables {
+            let value_attr: AXAttribute<CFType> = AXAttribute::new(&CFString::new("AXValue"));
+            root.is_settable(&value_attr).ok()
+        } else {
+            None
+        };
+        let actions = if capture_actions {
+            root.action_names()
+                .map(|list| list.iter().map(|a| a.to_string()).collect())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+
         let mut children = Vec::new();
         if !(prune_tables && matches!(node_role.as_str(), "AXTable" | "AXOutline")) {
             for child in children_in(&values, 1) {
                 if budget.exhausted {
                     break;
                 }
-                children.push(snapshot_bounded(&child, depth + 1, budget, prune_tables));
+                children.push(snapshot_bounded(
+                    &child,
+                    depth + 1,
+                    budget,
+                    prune_tables,
+                    capture_actions,
+                ));
             }
         }
 
         AxNode {
+            id,
             element: root.clone(),
             role: node_role,
+            subrole: string_in(&values, 9),
+            identifier: string_in(&values, 8),
             value: string_in(&values, 2),
             help: string_in(&values, 3),
             description: string_in(&values, 4),
             title: string_in(&values, 7),
+            enabled: bool_in(&values, 10),
+            value_settable,
+            actions,
             position_x: has_point.then_some(point.x),
             position_y: has_point.then_some(point.y),
             width: has_size.then_some(size.width),
@@ -3244,19 +3086,76 @@ mod imp {
     }
 
     impl AxNode {
-        fn leaf(element: &AXUIElement, role: String) -> Self {
+        fn leaf(id: u64, element: &AXUIElement, role: String) -> Self {
             AxNode {
+                id,
                 element: element.clone(),
                 role,
+                subrole: None,
+                identifier: None,
                 value: None,
                 help: None,
                 description: None,
                 title: None,
+                enabled: None,
+                value_settable: None,
+                actions: Vec::new(),
                 position_x: None,
                 position_y: None,
                 width: None,
                 height: None,
                 children: Vec::new(),
+            }
+        }
+
+        fn to_tree_node(&self) -> ax_tree::AxTreeNode {
+            let frame = match (self.position_x, self.position_y, self.width, self.height) {
+                (Some(x), Some(y), Some(width), Some(height)) => Some(ax_tree::AxFrame {
+                    x,
+                    y,
+                    width,
+                    height,
+                }),
+                (Some(x), None, Some(width), None) => Some(ax_tree::AxFrame {
+                    x,
+                    y: 0.0,
+                    width,
+                    height: 0.0,
+                }),
+                _ => None,
+            };
+            ax_tree::AxTreeNode {
+                id: self.id,
+                role: self.role.clone(),
+                subrole: self.subrole.clone(),
+                identifier: self.identifier.clone(),
+                title: self.title.clone(),
+                description: self.description.clone(),
+                value: self.value.clone(),
+                help: self.help.clone(),
+                enabled: self.enabled,
+                value_settable: self.value_settable,
+                actions: self.actions.clone(),
+                frame,
+                default_button_id: None,
+                cancel_button_id: None,
+                children: self.children.iter().map(AxNode::to_tree_node).collect(),
+            }
+        }
+
+        fn collect_elements(&self, map: &mut HashMap<u64, AXUIElement>) {
+            map.insert(self.id, self.element.clone());
+            for child in &self.children {
+                child.collect_elements(map);
+            }
+        }
+
+        fn to_captured_tree(&self) -> CapturedTree {
+            let mut elements = HashMap::new();
+            self.collect_elements(&mut elements);
+            CapturedTree {
+                root: self.to_tree_node(),
+                elements,
             }
         }
 
@@ -3966,12 +3865,7 @@ function run(argv) {
     /// The text currently typed into the main window's chat-list search field,
     /// if any. While it is set KakaoTalk only lists matching rows.
     fn search_field_term(main_snapshot: &AxNode) -> Option<String> {
-        let mut fields = Vec::new();
-        main_snapshot.find_all("AXTextField", &mut fields);
-        fields
-            .into_iter()
-            .filter_map(|field| field.value.clone())
-            .find(|value| !value.trim().is_empty())
+        ax_tree::search_field_term(&main_snapshot.to_tree_node())
     }
 
     /// `chat_not_found`'s hint: chats whose names differ only in spacing or
@@ -4130,7 +4024,9 @@ function run(argv) {
                     Some(term) => coded(
                         ErrorCode::ChatListFiltered,
                         format!(
-                            "chat '{chat_display_name}' is not in KakaoTalk's chat list, which is filtered by the search term '{term}'"
+                            "chat '{}' is not in KakaoTalk's chat list, which is filtered (query_len={})",
+                            crate::util::escape_terminal_text(chat_display_name),
+                            term.chars().count()
                         ),
                     ),
                     None if search.is_some() => {
@@ -4685,15 +4581,9 @@ end run
     /// message ("이모티콘을 보냈습니다.") in a 16 px text area above the
     /// composer while the history is scrolled up, which read as a draft.
     fn find_input_field(snap: &AxNode) -> Option<AXUIElement> {
-        let mut scroll_areas = Vec::new();
-        snap.find_all("AXScrollArea", &mut scroll_areas);
-        let value: AXAttribute<CFType> = AXAttribute::new(&CFString::new("AXValue"));
-        scroll_areas
-            .into_iter()
-            .filter(|area| area.find_first("AXTable").is_none())
-            .filter_map(|area| area.find_first("AXTextArea"))
-            .find(|field| field.element.is_settable(&value).unwrap_or(false))
-            .map(|field| field.element.clone())
+        let captured = snap.to_captured_tree();
+        ax_tree::find_input_field(&captured.root)
+            .and_then(|field| captured.elements.get(&field.id).cloned())
     }
 
     fn find_file_picker_sheet(window: &AXUIElement) -> Result<Option<AXUIElement>> {
@@ -4704,23 +4594,9 @@ end run
     }
 
     fn button_with_shortcut(root: &AXUIElement, shortcut: &str) -> Result<Option<AXUIElement>> {
-        let snap = snapshot_shallow(root)?;
-        let mut buttons = Vec::new();
-        snap.find_all("AXButton", &mut buttons);
-        let matches: Vec<_> = buttons
-            .into_iter()
-            .filter(|button| {
-                [&button.help, &button.description]
-                    .into_iter()
-                    .flatten()
-                    .any(|label| label.ends_with(shortcut))
-            })
-            .collect();
-        match matches.as_slice() {
-            [] => Ok(None),
-            [button] => Ok(Some(button.element.clone())),
-            _ => anyhow::bail!("multiple KakaoTalk buttons advertise shortcut {shortcut}"),
-        }
+        let captured = snapshot_shallow(root)?.to_captured_tree();
+        Ok(ax_tree::button_with_shortcut(&captured.root, shortcut)?
+            .and_then(|id| captured.elements.get(&id).cloned()))
     }
 
     #[allow(dead_code)] // Retained for the legacy native-picker path.
@@ -5013,30 +4889,22 @@ end run
     /// Resolve the composer, message table and send button from one shallow
     /// window snapshot (the message history itself is not walked).
     fn inspect_chat_window(root: &AXUIElement) -> Result<Option<ChatWindowElements>> {
-        let snap = snapshot_shallow(root)?;
-        let Some(input_field) = find_input_field(&snap) else {
+        let captured = snapshot_shallow(root)?.to_captured_tree();
+        let Some(matched) = ax_tree::inspect_chat_window(&captured.root)? else {
             return Ok(None);
         };
-        let Some(message_table) = snap.find_first("AXTable") else {
+        let Some(input_field) = captured.elements.get(&matched.input_field_id).cloned() else {
             return Ok(None);
         };
-        let mut buttons = Vec::new();
-        snap.find_all("AXButton", &mut buttons);
-        let send_buttons: Vec<_> = buttons
-            .into_iter()
-            .filter(|button| button.title.as_deref() == Some(SEND_BUTTON_TITLE))
-            .collect();
-        let send_button = match send_buttons.as_slice() {
-            [] => None,
-            [button] => Some(button.element.clone()),
-            _ => anyhow::bail!(
-                "the chat window exposes {} '{SEND_BUTTON_TITLE}' buttons; refusing to guess",
-                send_buttons.len()
-            ),
+        let Some(message_table) = captured.elements.get(&matched.message_table_id).cloned() else {
+            return Ok(None);
         };
+        let send_button = matched
+            .send_button_id
+            .and_then(|id| captured.elements.get(&id).cloned());
         Ok(Some(ChatWindowElements {
             input_field,
-            message_table: message_table.element.clone(),
+            message_table,
             send_button,
         }))
     }
@@ -5133,91 +5001,8 @@ end run
         Ok(messages)
     }
 
-    /// The row's upload-progress label (an outgoing file still uploading).
-    fn uploading_label(row: &AxNode) -> Option<&AxNode> {
-        let mut texts = Vec::new();
-        row.find_all("AXStaticText", &mut texts);
-        texts
-            .into_iter()
-            .find(|node| node.value.as_deref().is_some_and(super::is_uploading_label))
-    }
-
-    /// The row's clock label, if one of its static texts reads like a time.
-    fn time_label(row: &AxNode) -> Option<&AxNode> {
-        let mut texts = Vec::new();
-        row.find_all("AXStaticText", &mut texts);
-        texts
-            .into_iter()
-            .find(|node| node.value.as_deref().is_some_and(super::is_clock_label))
-    }
-
-    /// A text bubble is outgoing when it sits right of the table's center. A
-    /// placeholder row (file or photo) has no bubble to measure: KakaoTalk 26.9
-    /// draws a file as a share button, name, validity and size texts and open
-    /// buttons that straddle the center, so its clock label decides, drawn
-    /// left of outgoing bubbles and right of incoming ones (measured
-    /// 2026-11-06).
-    fn row_is_outgoing(row: &AxNode, bubble: &AxNode, table_center: Option<f64>) -> bool {
-        // Only our own files show an upload in progress.
-        if uploading_label(row).is_some() {
-            return true;
-        }
-        let Some(table_center) = table_center else {
-            return false;
-        };
-        let bubble_center = bubble.center_x();
-        // The clock sits on a card's outer side: left of our files and
-        // photos, right of incoming ones. The card is everything else in the
-        // row (a photo, or a file's name, size and 열기 buttons), without the
-        // clock, 공유 and 프로필. The table's center is no reference, since a
-        // wide window moves a right-aligned card's clock past it (26.8,
-        // measured 2026-11-07).
-        let card_center = {
-            let clock = time_label(row).map(|t| t.element.clone());
-            let mut nodes = Vec::new();
-            for role in ["AXStaticText", "AXImage", "AXButton"] {
-                row.find_all(role, &mut nodes);
-            }
-            let spans: Vec<(f64, f64)> = nodes
-                .into_iter()
-                .filter(|n| clock.as_ref().is_none_or(|c| !same_element(c, &n.element)))
-                .filter(|n| !matches!(n.description.as_deref(), Some("공유" | "프로필")))
-                .filter_map(|n| Some((n.position_x?, n.position_x? + n.width?)))
-                .collect();
-            let left = spans.iter().map(|s| s.0).fold(f64::INFINITY, f64::min);
-            let right = spans.iter().map(|s| s.1).fold(f64::NEG_INFINITY, f64::max);
-            (left.is_finite() && right.is_finite()).then(|| (left + right) / 2.0)
-        };
-        // The clock, or in a same-minute row without one the 공유 button:
-        // both sit on the card's outer side.
-        let share_center = {
-            let mut buttons = Vec::new();
-            row.find_all("AXButton", &mut buttons);
-            buttons
-                .into_iter()
-                .find(|b| b.description.as_deref() == Some("공유"))
-                .and_then(AxNode::center_x)
-        };
-        let clock_center = time_label(row).and_then(AxNode::center_x);
-        if bubble.role != "AXTextArea" {
-            if let (Some(reference), Some(card)) = (clock_center.or(share_center), card_center) {
-                return reference < card;
-            }
-        }
-        match (bubble.role.as_str(), clock_center) {
-            ("AXTextArea", _) => bubble_center.is_some_and(|x| x > table_center),
-            (_, Some(time_center)) => time_center < table_center,
-            // A file row's share button sits on the outer side: left of an
-            // outgoing bubble (measured), hence right of an incoming one.
-            ("AXButton", None) => bubble_center.is_some_and(|x| x < table_center),
-            (_, None) => bubble_center.is_some_and(|x| x > table_center),
-        }
-    }
-
     fn message_from_row(row: &AxNode, table_center_x: Option<f64>) -> Option<AxMessage> {
-        let (text, bubble) = message_row_text(row)?;
-        let outgoing = row_is_outgoing(row, bubble, table_center_x);
-        Some(message_in_row(row, text, bubble, outgoing))
+        ax_tree::message_from_row(&row.to_tree_node(), table_center_x).map(Into::into)
     }
 
     /// A message row of a kind `message_row_text` does not know: it shows a
@@ -5226,79 +5011,7 @@ end run
     /// KakaoTalk change that drops a kind shows instead of hiding it (#91).
     /// `ax-read` only: delivery checks never count these rows.
     fn unknown_message(row: &AxNode, table_center_x: Option<f64>) -> Option<AxMessage> {
-        let incoming = has_profile_button(row);
-        if !incoming && time_label(row).is_none() {
-            return None;
-        }
-        let outgoing = !incoming && row_is_outgoing(row, row, table_center_x);
-        Some(message_in_row(
-            row,
-            super::UNKNOWN_BUBBLE_PLACEHOLDER.to_string(),
-            row,
-            outgoing,
-        ))
-    }
-
-    fn has_profile_button(row: &AxNode) -> bool {
-        let mut buttons = Vec::new();
-        row.find_all("AXButton", &mut buttons);
-        buttons
-            .iter()
-            .any(|button| button.description.as_deref() == Some("프로필"))
-    }
-
-    fn message_in_row(row: &AxNode, text: String, bubble: &AxNode, outgoing: bool) -> AxMessage {
-        // Same-minute messages show the clock only on the last one; a file
-        // row's other texts (name, validity, size) are never a time.
-        // The clock label's AXHelp is its date (26.8: "2026. 11. 7.").
-        let stamp = |t: &AxNode| match (t.help.as_deref(), t.value.as_deref()) {
-            (Some(date), Some(label)) if super::is_clock_label(label) => {
-                super::clock_of(label).map(|clock| format!("{date} {clock}"))
-            }
-            (None, Some(label)) if super::is_clock_label(label) => {
-                super::clock_of(label).map(str::to_string)
-            }
-            _ => t.help.clone().or_else(|| t.value.clone()),
-        };
-        // A same-minute row has no clock; its first static text then carries
-        // the date in AXHelp, unless it is the sender's name (no AXHelp).
-        let time = time_label(row)
-            .or_else(|| {
-                (bubble.role == "AXTextArea")
-                    .then(|| row.find_first("AXStaticText"))
-                    .flatten()
-                    .filter(|t| t.help.is_some())
-            })
-            .and_then(stamp);
-        AxMessage {
-            time,
-            sender: (!outgoing).then(|| sender_label(row)).flatten(),
-            text,
-            outgoing,
-        }
-    }
-
-    /// The sender's name on the first bubble of an incoming run: the row
-    /// shows a 프로필 button and the name as its first non-clock text
-    /// (26.8, measured 2026-11-07).
-    fn sender_label(row: &AxNode) -> Option<String> {
-        if !has_profile_button(row) {
-            return None;
-        }
-        let mut texts = Vec::new();
-        row.find_all("AXStaticText", &mut texts);
-        texts
-            .into_iter()
-            .filter_map(|node| node.value.as_deref().map(str::trim))
-            // Not the clock, 수정됨, or the unread count ("1") KakaoTalk shows
-            // beside a message someone has not read yet.
-            .find(|value| {
-                !value.is_empty()
-                    && !super::is_clock_label(value)
-                    && *value != "수정됨"
-                    && !value.bytes().all(|b| b.is_ascii_digit())
-            })
-            .map(str::to_string)
+        ax_tree::unknown_message(&row.to_tree_node(), table_center_x).map(Into::into)
     }
 
     /// A group chat's member count from its `대화상대 N명` button.
@@ -5334,7 +5047,7 @@ end run
         };
         let mut found = 0;
         let (rows, _) = tail_rows(&table.element, |row| {
-            found += usize::from(message_row_text(row).is_some());
+            found += usize::from(ax_tree::message_row_text(&row.to_tree_node()).is_some());
             found >= messages.len()
         })?;
         for message in messages.iter_mut() {
@@ -5343,7 +5056,10 @@ end run
             }
             let same: Vec<&AxNode> = rows
                 .iter()
-                .filter(|row| message_row_text(row).is_some_and(|(text, _)| text == message.text))
+                .filter(|row| {
+                    ax_tree::message_row_text(&row.to_tree_node())
+                        .is_some_and(|(text, _)| text == message.text)
+                })
                 .collect();
             let [row] = same.as_slice() else {
                 eprintln!("note: two bubbles show the same folded preview; kept it folded");
@@ -5541,11 +5257,12 @@ end run
                 // (and holds date separators), which would otherwise be the
                 // baseline's "newest row" with nothing ever appended after it.
                 .filter_map(|row| {
-                    let (text, bubble) = message_row_text(row)?;
+                    let tree = row.to_tree_node();
+                    let (text, bubble) = ax_tree::message_row_text(&tree)?;
                     let observation = super::AttachmentObservation {
                         // Typed text that happens to read "[파일]" is not a bubble.
                         placeholder: (bubble.role != "AXTextArea").then_some(text),
-                        outgoing: row_is_outgoing(row, bubble, center),
+                        outgoing: ax_tree::row_is_outgoing(&tree, bubble, center),
                         mentions_filename: row.any(&shows_filename),
                     };
                     Some((row.element.clone(), observation))
@@ -5554,62 +5271,9 @@ end run
         ))
     }
 
-    /// Classify one message row into displayable text: the row's own
-    /// `AXTextArea` value if present, else a placeholder if the row looks
-    /// like an image or file share, else `None` (not a real message row).
-    fn message_row_text(row: &AxNode) -> Option<(String, &AxNode)> {
-        if let Some(text_area) = row.find_first("AXTextArea") {
-            if let Some(text) = &text_area.value {
-                return Some((text.clone(), text_area));
-            }
-        }
-
-        if let Some(image) = row.find_first("AXImage") {
-            return Some((PHOTO_BUBBLE_PLACEHOLDER.to_string(), image));
-        }
-
-        let mut buttons = Vec::new();
-        row.find_all("AXButton", &mut buttons);
-        if let Some(button) = buttons
-            .into_iter()
-            .find(|button| button.description.as_deref() == Some("공유"))
-        {
-            return Some((super::FILE_BUBBLE_PLACEHOLDER.to_string(), button));
-        }
-        // KakaoTalk 26.10 draws no 공유 button; checked after it, so rows of
-        // earlier versions read as before.
-        if let Some(card) = file_card(row) {
-            return Some((super::FILE_BUBBLE_PLACEHOLDER.to_string(), card));
-        }
-        // A file still uploading has no share button yet (measured 2026-11-06
-        // with a 30 MB file: icon, name, "업로드 중", 취소).
-        if let Some(progress) = uploading_label(row) {
-            return Some((super::FILE_BUBBLE_PLACEHOLDER.to_string(), progress));
-        }
-
-        None
-    }
-
-    /// KakaoTalk 26.10's file card: an `AXGroup` described 파일 holding the
-    /// name, validity and size texts and its 저장 / 다른 이름으로 저장
-    /// buttons, with no 공유 button in the row (reported in #91).
-    fn file_card(row: &AxNode) -> Option<&AxNode> {
-        let mut groups = Vec::new();
-        row.find_all("AXGroup", &mut groups);
-        groups
-            .into_iter()
-            .find(|group| group.description.as_deref() == Some("파일"))
-    }
-
     /// A 26.10 file card that offers 저장: KakaoTalk has the whole file.
     fn saveable_file_card(row: &AxNode) -> bool {
-        file_card(row).is_some_and(|card| {
-            let mut buttons = Vec::new();
-            card.find_all("AXButton", &mut buttons);
-            buttons
-                .iter()
-                .any(|button| button.description.as_deref() == Some("저장"))
-        })
+        ax_tree::saveable_file_card(&row.to_tree_node())
     }
 
     /// Find exactly one already-open chat window by its full title. A substring
@@ -5661,29 +5325,22 @@ end run
     /// used where AppKit provides them; localized titles cover the rest.
     fn sheet_buttons(sheet: &AXUIElement) -> Result<Vec<(AXUIElement, super::SheetButton)>> {
         // Shallow: the open panel's file list can hold thousands of rows.
-        let snap = snapshot_with(sheet, true)?;
+        let mut captured = snapshot_with(sheet, true)?.to_captured_tree();
         let default = attr_as_element(sheet, "AXDefaultButton");
         let cancel = attr_as_element(sheet, "AXCancelButton");
-        let same = |left: &Option<AXUIElement>, right: &AXUIElement| {
-            left.as_ref().is_some_and(|left| unsafe {
-                CFEqual(left.as_CFTypeRef(), right.as_CFTypeRef()) != 0
-            })
+        let find_id = |target: &Option<AXUIElement>| -> Option<u64> {
+            let target = target.as_ref()?;
+            captured
+                .elements
+                .iter()
+                .find(|(_, el)| same_element(target, el))
+                .map(|(id, _)| *id)
         };
-        let mut buttons = Vec::new();
-        snap.find_all("AXButton", &mut buttons);
-        Ok(buttons
+        captured.root.default_button_id = find_id(&default);
+        captured.root.cancel_button_id = find_id(&cancel);
+        Ok(ax_tree::sheet_buttons(&captured.root)
             .into_iter()
-            .map(|button| {
-                let element = button.element.clone();
-                let facts = super::SheetButton {
-                    title: button.title.clone(),
-                    enabled: attr_as_bool(&element, "AXEnabled") == Some(true),
-                    is_default: same(&default, &element),
-                    is_cancel: same(&cancel, &element)
-                        || super::is_cancel_title(button.title.as_deref()),
-                };
-                (element, facts)
-            })
+            .filter_map(|(id, facts)| Some((captured.elements.get(&id)?.clone(), facts)))
             .collect())
     }
 
@@ -5718,14 +5375,7 @@ end run
         let Ok(snap) = snapshot_with(sheet, true) else {
             return String::new();
         };
-        let mut texts = Vec::new();
-        snap.find_all("AXStaticText", &mut texts);
-        texts
-            .iter()
-            .filter_map(|text| text.value.as_deref().map(str::trim))
-            .filter(|text| !text.is_empty())
-            .collect::<Vec<_>>()
-            .join(" · ")
+        ax_tree::sheet_text(&snap.to_tree_node())
     }
 
     /// Before a send or edit: dismiss alerts KakaoTalk left over the chat
@@ -5737,7 +5387,8 @@ end run
             let Some(sheet) = window_sheet(window) else {
                 return Ok(());
             };
-            let text = sheet_text(&sheet);
+            let raw_text = sheet_text(&sheet);
+            let safe_text = openkakao_cli::redaction::sanitize_dialog_text(&raw_text, 160);
             let buttons = sheet_buttons(&sheet)?;
             let facts: Vec<super::SheetButton> =
                 buttons.iter().map(|(_, facts)| facts.clone()).collect();
@@ -5745,11 +5396,11 @@ end run
                 return Err(coded(
                     ErrorCode::ChatDialogOpen,
                     format!(
-                        "KakaoTalk shows a dialog in this chat window ({text:?}); nothing was sent"
+                        "KakaoTalk shows a dialog in this chat window ({safe_text:?}); nothing was sent"
                     ),
                 ));
             }
-            eprintln!("Dismissing a KakaoTalk alert left in the chat window: {text:?}");
+            eprintln!("Dismissing a KakaoTalk alert left in the chat window: {safe_text:?}");
             buttons[0]
                 .0
                 .perform_action(&CFString::new(kAXPressAction))
@@ -5761,7 +5412,7 @@ end run
                 if Instant::now() >= deadline {
                     return Err(coded(
                         ErrorCode::ChatDialogOpen,
-                        format!("KakaoTalk's alert ({text:?}) did not close after 확인/OK; nothing was sent"),
+                        format!("KakaoTalk's alert ({safe_text:?}) did not close after 확인/OK; nothing was sent"),
                     ));
                 }
                 sleep(Duration::from_millis(50));
@@ -6495,11 +6146,14 @@ end run
                 .any(|old| unsafe { CFEqual(old.as_CFTypeRef(), row.element.as_CFTypeRef()) != 0 })
         };
         let outgoing_attachment = |row: &AxNode| {
-            new_row(row)
-                && message_row_text(row).is_some_and(|(text, bubble)| {
-                    (text == PHOTO_BUBBLE_PLACEHOLDER || text == super::FILE_BUBBLE_PLACEHOLDER)
-                        && row_is_outgoing(row, bubble, center)
-                })
+            if !new_row(row) {
+                return false;
+            }
+            let tree = row.to_tree_node();
+            ax_tree::message_row_text(&tree).is_some_and(|(text, bubble)| {
+                (text == PHOTO_BUBBLE_PLACEHOLDER || text == super::FILE_BUBBLE_PLACEHOLDER)
+                    && ax_tree::row_is_outgoing(&tree, bubble, center)
+            })
         };
         loop {
             if let Some(sheet) = window_sheet(window) {
@@ -6519,8 +6173,9 @@ end run
                     .rev()
                     .find(|row| outgoing_attachment(row))
                     .is_some_and(|row| {
+                        let tree = row.to_tree_node();
                         (has_share_button(row) || saveable_file_card(row))
-                            && uploading_label(row).is_none()
+                            && ax_tree::uploading_label(&tree).is_none()
                     })
             });
             match finished {
@@ -6532,11 +6187,7 @@ end run
     }
 
     fn has_share_button(row: &AxNode) -> bool {
-        let mut buttons = Vec::new();
-        row.find_all("AXButton", &mut buttons);
-        buttons
-            .iter()
-            .any(|button| button.description.as_deref() == Some("공유"))
+        ax_tree::has_share_button(&row.to_tree_node())
     }
 
     /// KakaoTalk's attachment preview for the pasted file and its send
@@ -9139,48 +8790,12 @@ end run
     /// One chat-list row's name, unread badge, time and preview. Rows we
     /// can't name are `None`.
     fn chat_row(row: &AxNode) -> Option<ChatListRow> {
-        let mut static_texts = Vec::new();
-        row.find_all("AXStaticText", &mut static_texts);
-        // The first static text is the chat name (same convention as
-        // open_chat).
-        let name_node = static_texts.first()?;
-        let name = super::chat_name_in_list(name_node.value.as_deref()?).to_string();
-        // Among the remaining static texts, a whole integer is the member
-        // count when it sits on the name's line and the unread badge when it
-        // sits below it (26.8: same y vs about 20 px lower, measured
-        // 2026-11-07); a non-numeric one ("어제", "오후 3:14") is the time.
-        let on_name_line = |t: &AxNode| match (t.position_y, name_node.position_y) {
-            (Some(y), Some(name_y)) => (y - name_y).abs() <= 4.0,
-            _ => false,
-        };
-        let mut unread = 0;
-        let mut members = None;
-        let mut timestamp = String::new();
-        for t in static_texts.iter().skip(1) {
-            let Some(v) = t.value.as_deref() else {
-                continue;
-            };
-            if let Ok(n) = v.trim().parse::<i32>() {
-                if on_name_line(t) {
-                    members = members.or(u32::try_from(n).ok());
-                } else if unread == 0 {
-                    unread = n;
-                }
-            } else if timestamp.is_empty() {
-                timestamp = v.to_string();
-            }
-        }
-        // The last-message preview is the row's AXTextArea value.
-        let preview = row
-            .find_first("AXTextArea")
-            .and_then(|t| t.value.clone())
-            .unwrap_or_default();
-        Some(ChatListRow {
-            name,
-            unread,
-            members,
-            preview,
-            timestamp,
+        ax_tree::chat_row(&row.to_tree_node()).map(|data| ChatListRow {
+            name: data.name,
+            unread: data.unread,
+            members: data.members,
+            preview: data.preview,
+            timestamp: data.timestamp,
         })
     }
 
@@ -9362,10 +8977,11 @@ end run
             return Ok(false);
         };
         let texts = static_texts(sheet);
+        let safe_dialog = openkakao_cli::redaction::sanitize_dialog_text(&texts.join(" · "), 160);
         if !super::is_dismissable_login_sheet(&texts) {
             return Err(coded(
                 ErrorCode::LoginNeedsHuman,
-                format!("KakaoTalk's sign-in window shows an unrecognized dialog: {texts:?}"),
+                format!("KakaoTalk's sign-in window shows an unrecognized dialog: {safe_dialog:?}"),
             ));
         }
         let mut buttons = Vec::new();
@@ -9373,7 +8989,7 @@ end run
         let ok = buttons
             .iter()
             .find(|button| button.title.as_deref() == Some("확인"))
-            .ok_or_else(|| anyhow!("the sign-in dialog {texts:?} has no 확인 button"))?;
+            .ok_or_else(|| anyhow!("the sign-in dialog {safe_dialog:?} has no 확인 button"))?;
         ok.element
             .perform_action(&CFString::new(kAXPressAction))
             .map_err(|error| anyhow!("could not confirm the sign-in dialog: {error:?}"))?;
@@ -9423,11 +9039,14 @@ end run
             fields.iter().copied().find(|field| is_secure(field)),
             fields.iter().copied().find(|field| !is_secure(field)),
         ) else {
+            let safe_texts = openkakao_cli::redaction::sanitize_dialog_text(
+                &static_texts(&snap).join(" · "),
+                160,
+            );
             return Err(coded(
                 ErrorCode::LoginNeedsHuman,
                 format!(
-                    "KakaoTalk's sign-in window shows no account/password form: {:?}",
-                    static_texts(&snap)
+                    "KakaoTalk's sign-in window shows no account/password form: {safe_texts:?}"
                 ),
             ));
         };
@@ -9507,9 +9126,11 @@ end run
                     .and_then(|window| snapshot_shallow(&window).ok())
                     .map(|snap| static_texts(&snap))
                     .unwrap_or_default();
+                let safe_texts =
+                    openkakao_cli::redaction::sanitize_dialog_text(&texts.join(" · "), 160);
                 return Err(coded(
                     ErrorCode::LoginNeedsHuman,
-                    format!("KakaoTalk did not finish signing in within 20s: {texts:?}"),
+                    format!("KakaoTalk did not finish signing in within 20s: {safe_texts:?}"),
                 ));
             }
         }
@@ -9734,7 +9355,7 @@ end run
                             Some(term) => check(
                                 "Chat-list search",
                                 Warn,
-                                format!("filtered by '{term}'; only matching rows are listed"),
+                                openkakao_cli::redaction::format_redacted_search_filter(&term),
                                 Some(ErrorCode::ChatListFiltered),
                             ),
                             None => check("Chat-list search", Pass, "empty", None),
@@ -9795,14 +9416,7 @@ end run
                 Some(draft) => check(
                     "Composer",
                     Warn,
-                    format!(
-                        "holds a {}-character draft ({}); sends refuse to touch it unless --discard-draft",
-                        draft.chars().count(),
-                        serde_json::to_string(&crate::util::escape_terminal_text(
-                            &crate::util::truncate(draft, 20)
-                        ))
-                        .unwrap_or_default()
-                    ),
+                    openkakao_cli::redaction::format_redacted_draft_warning(draft),
                     None,
                 ),
                 None => check("Composer", Fail, "found but unreadable", None),
@@ -9847,6 +9461,72 @@ end run
         checks
     }
 
+    /// Read-only shallow structural AX snapshot of KakaoTalk's main window and
+    /// an optional already-open chat window for `ax-capture`. Never presses,
+    /// opens, focuses, or raises any window.
+    pub fn capture_ax_evidence(chat: Option<&str>) -> super::AxCaptureRaw {
+        let mut out = super::AxCaptureRaw::default();
+        if !unsafe { AXIsProcessTrusted() } {
+            out.limitations
+                .push("accessibility_not_granted: cannot read live AX tree".to_string());
+            return out;
+        }
+        let pid = match find_kakaotalk_pid() {
+            Ok(pid) => pid,
+            Err(err) => {
+                out.limitations
+                    .push(format!("kakaotalk_target_unavailable: {}", err));
+                return out;
+            }
+        };
+        let app = match bounded_application(pid) {
+            Ok(app) => app,
+            Err(err) => {
+                out.limitations
+                    .push(format!("ax_application_unavailable: {}", err));
+                return out;
+            }
+        };
+
+        let build_window_snap = |window: &AXUIElement| -> Result<ax_tree::AxWindowSnapshot> {
+            let snap = snapshot_with_options(window, true, true)?;
+            let mut meta = window_metadata(&app, window);
+            meta.root = snap.to_tree_node();
+            Ok(meta)
+        };
+
+        match find_main_window(&app) {
+            Ok(main_window) => match build_window_snap(&main_window) {
+                Ok(snap) => out.main_window = Some(snap),
+                Err(err) => out
+                    .limitations
+                    .push(format!("main_window_snapshot_failed: {err}")),
+            },
+            Err(err) => out
+                .limitations
+                .push(format!("main_window_unavailable: {err}")),
+        }
+
+        if let Some(chat_name) = chat {
+            match find_chat_window(&app, chat_name) {
+                Ok(Some(chat_window)) => match build_window_snap(&chat_window) {
+                    Ok(snap) => out.chat_window = Some(snap),
+                    Err(err) => out
+                        .limitations
+                        .push(format!("chat_window_snapshot_failed: {err}")),
+                },
+                Ok(None) => out
+                    .limitations
+                    .push("requested_chat_window_not_open".to_string()),
+                Err(err) => out
+                    .limitations
+                    .push(format!("chat_window_lookup_failed: {err}")),
+            }
+        }
+
+        out
+    }
+
     #[cfg(test)]
     mod tests {
         use super::*;
@@ -9885,126 +9565,9 @@ end run
             assert_eq!(std::fs::read(&staged_path).unwrap(), b"someone else's");
         }
 
-        /// One AX node of a test tree: role, description, value, x and width.
-        fn node(
-            role: &str,
-            description: Option<&str>,
-            value: Option<&str>,
-            frame: Option<(f64, f64)>,
-            children: Vec<AxNode>,
-        ) -> AxNode {
-            // Each node its own element, as in a real tree (the clock is
-            // told apart from the card by identity).
-            static NEXT_PID: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(1);
-            let pid = NEXT_PID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let mut node = AxNode::leaf(&AXUIElement::application(pid), role.to_string());
-            node.description = description.map(str::to_string);
-            node.value = value.map(str::to_string);
-            node.position_x = frame.map(|f| f.0);
-            node.width = frame.map(|f| f.1);
-            node.children = children;
-            node
-        }
-
-        /// The incoming file row KakaoTalk 26.10 draws (#91), with the card
-        /// left of the clock.
-        fn file_row_26_10() -> AxNode {
-            let text = |value: &str, x: f64| {
-                node("AXStaticText", None, Some(value), Some((x, 120.0)), vec![])
-            };
-            let button =
-                |desc: &str, x: f64| node("AXButton", Some(desc), None, Some((x, 40.0)), vec![]);
-            let card = node(
-                "AXGroup",
-                Some("파일"),
-                None,
-                Some((60.0, 240.0)),
-                vec![
-                    text("보고서.zip", 70.0),
-                    text("유효기간: ~2026. 12. 9.", 70.0),
-                    text("용량: 32.0MB", 70.0),
-                    button("저장", 70.0),
-                    button("다른 이름으로 저장", 160.0),
-                ],
-            );
-            let cell = node(
-                "AXCell",
-                None,
-                None,
-                None,
-                vec![
-                    button("프로필", 10.0),
-                    text("이재연", 60.0),
-                    card,
-                    text("오후 1:08", 310.0),
-                ],
-            );
-            node("AXRow", None, None, Some((0.0, 800.0)), vec![cell])
-        }
-
-        #[test]
-        fn a_26_10_file_card_reads_as_a_file_from_its_sender() {
-            let row = file_row_26_10();
-            let message = message_from_row(&row, Some(400.0)).expect("a file message");
-            assert_eq!(message.text, "[파일]");
-            assert!(!message.outgoing);
-            assert_eq!(message.sender.as_deref(), Some("이재연"));
-            assert_eq!(message.time.as_deref(), Some("오후 1:08"));
-            // 저장 is offered once KakaoTalk has the whole file.
-            assert!(saveable_file_card(&row));
-        }
-
-        #[test]
-        fn a_row_of_an_unknown_kind_is_shown_not_skipped() {
-            let clock = node(
-                "AXStaticText",
-                None,
-                Some("오후 2:01"),
-                Some((310.0, 50.0)),
-                vec![],
-            );
-            let profile = node("AXButton", Some("프로필"), None, Some((10.0, 40.0)), vec![]);
-            let name = node(
-                "AXStaticText",
-                None,
-                Some("구가영"),
-                Some((60.0, 60.0)),
-                vec![],
-            );
-            let poll = node("AXGroup", Some("투표"), None, Some((60.0, 240.0)), vec![]);
-            let row = node(
-                "AXRow",
-                None,
-                None,
-                Some((0.0, 800.0)),
-                vec![node(
-                    "AXCell",
-                    None,
-                    None,
-                    None,
-                    vec![profile, name, poll, clock],
-                )],
-            );
-            assert!(message_from_row(&row, Some(400.0)).is_none());
-            let message = unknown_message(&row, Some(400.0)).expect("shown");
-            assert_eq!(message.text, "[알 수 없음]");
-            assert_eq!(message.sender.as_deref(), Some("구가영"));
-            // A date separator shows neither a sender nor a clock.
-            let separator = node(
-                "AXRow",
-                None,
-                None,
-                None,
-                vec![node(
-                    "AXStaticText",
-                    None,
-                    Some("2026년 11월 20일 금요일"),
-                    None,
-                    vec![],
-                )],
-            );
-            assert!(unknown_message(&separator, Some(400.0)).is_none());
-        }
+        // Pure AX tree parsing tests (26.10 file card, unknown row fallback,
+        // dialogs, negative controls) live cross-platform in
+        // `tests/ax_tree_fixture_test.rs` over `openkakao_cli::ax_tree::AxTreeNode`.
 
         #[test]
         fn nfc_composes_decomposed_hangul() {
@@ -10034,12 +9597,12 @@ end run
 
 #[cfg(target_os = "macos")]
 pub use imp::{
-    assign_kakaotalk_to_all_spaces, birthday_friends, block_channel_via_ax, delete_via_ax,
-    diagnose, edit_via_ax, export_via_ax, friend_via_ax, launch_kakaotalk_in_background,
-    leave_chat_via_ax, login_via_ax, mark_read_via_ax, open_friend_chat_via_ax,
-    other_space_lookup_available, react_via_ax, read_via_ax, rename_chat_via_ax, reply_via_ax,
-    scrape_chat_list, search_friends, send_attachment_via_ax, send_via_ax_classified, BubbleAction,
-    ChatListRow,
+    assign_kakaotalk_to_all_spaces, birthday_friends, block_channel_via_ax, capture_ax_evidence,
+    delete_via_ax, diagnose, edit_via_ax, export_via_ax, friend_via_ax,
+    launch_kakaotalk_in_background, leave_chat_via_ax, login_via_ax, mark_read_via_ax,
+    open_friend_chat_via_ax, other_space_lookup_available, react_via_ax, read_via_ax,
+    rename_chat_via_ax, reply_via_ax, scrape_chat_list, search_friends, send_attachment_via_ax,
+    send_via_ax_classified, BubbleAction, ChatListRow,
 };
 
 #[cfg(not(target_os = "macos"))]
@@ -10216,6 +9779,17 @@ mod stub {
         }]
     }
 
+    pub fn capture_ax_evidence(_chat: Option<&str>) -> super::AxCaptureRaw {
+        super::AxCaptureRaw {
+            main_window: None,
+            chat_window: None,
+            limitations: vec![
+                "non_macos_platform: live macOS AX tree capture is only available on macOS"
+                    .to_string(),
+            ],
+        }
+    }
+
     pub fn read_via_ax(
         _chat_display_name: &str,
         _count: usize,
@@ -10247,12 +9821,12 @@ mod stub {
 
 #[cfg(not(target_os = "macos"))]
 pub use stub::{
-    assign_kakaotalk_to_all_spaces, birthday_friends, block_channel_via_ax, delete_via_ax,
-    diagnose, edit_via_ax, export_via_ax, friend_via_ax, launch_kakaotalk_in_background,
-    leave_chat_via_ax, login_via_ax, mark_read_via_ax, open_friend_chat_via_ax,
-    other_space_lookup_available, react_via_ax, read_via_ax, rename_chat_via_ax, reply_via_ax,
-    scrape_chat_list, search_friends, send_attachment_via_ax, send_via_ax_classified, BubbleAction,
-    ChatListRow,
+    assign_kakaotalk_to_all_spaces, birthday_friends, block_channel_via_ax, capture_ax_evidence,
+    delete_via_ax, diagnose, edit_via_ax, export_via_ax, friend_via_ax,
+    launch_kakaotalk_in_background, leave_chat_via_ax, login_via_ax, mark_read_via_ax,
+    open_friend_chat_via_ax, other_space_lookup_available, react_via_ax, read_via_ax,
+    rename_chat_via_ax, reply_via_ax, scrape_chat_list, search_friends, send_attachment_via_ax,
+    send_via_ax_classified, BubbleAction, ChatListRow,
 };
 
 /// Turn a classified outcome into the caller-facing result. `Uncertain` must

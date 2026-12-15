@@ -1,0 +1,114 @@
+{
+  "title": "Room-Alpha",
+  "identifier": null,
+  "subrole": "AXStandardWindow",
+  "minimized": false,
+  "on_active_space": true,
+  "root": {
+    "id": 1,
+    "role": "AXWindow",
+    "title": "Room-Alpha",
+    "frame": { "x": 0.0, "y": 0.0, "width": 800.0, "height": 700.0 },
+    "children": [
+      {
+        "id": 2,
+        "role": "AXButton",
+        "title": "대화상대 4명",
+        "enabled": true,
+        "frame": { "x": 20.0, "y": 10.0, "width": 90.0, "height": 24.0 }
+      },
+      {
+        "id": 3,
+        "role": "AXScrollArea",
+        "frame": { "x": 0.0, "y": 50.0, "width": 800.0, "height": 500.0 },
+        "children": [
+          {
+            "id": 4,
+            "role": "AXTable",
+            "frame": { "x": 0.0, "y": 50.0, "width": 800.0, "height": 500.0 },
+            "children": [
+              {
+                "id": 10,
+                "role": "AXRow",
+                "frame": { "x": 0.0, "y": 60.0, "width": 800.0, "height": 60.0 },
+                "children": [
+                  {
+                    "id": 11,
+                    "role": "AXCell",
+                    "children": [
+                      { "id": 12, "role": "AXButton", "description": "프로필", "frame": { "x": 10.0, "y": 65.0, "width": 36.0, "height": 36.0 } },
+                      { "id": 13, "role": "AXStaticText", "value": "User-A", "frame": { "x": 56.0, "y": 62.0, "width": 80.0, "height": 18.0 } },
+                      { "id": 14, "role": "AXTextArea", "value": "Hello synthetic message", "value_settable": false, "frame": { "x": 56.0, "y": 82.0, "width": 220.0, "height": 28.0 } },
+                      { "id": 15, "role": "AXStaticText", "value": "오전 9:10", "help": "2026. 12. 1.", "frame": { "x": 286.0, "y": 90.0, "width": 60.0, "height": 16.0 } }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": 20,
+                "role": "AXRow",
+                "frame": { "x": 0.0, "y": 130.0, "width": 800.0, "height": 60.0 },
+                "children": [
+                  {
+                    "id": 21,
+                    "role": "AXCell",
+                    "children": [
+                      { "id": 22, "role": "AXStaticText", "value": "오전 9:11", "help": "2026. 12. 1.", "frame": { "x": 460.0, "y": 150.0, "width": 60.0, "height": 16.0 } },
+                      { "id": 23, "role": "AXTextArea", "value": "Synthetic reply text", "value_settable": false, "frame": { "x": 530.0, "y": 140.0, "width": 240.0, "height": 28.0 } }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": 30,
+                "role": "AXRow",
+                "frame": { "x": 0.0, "y": 200.0, "width": 800.0, "height": 90.0 },
+                "children": [
+                  {
+                    "id": 31,
+                    "role": "AXCell",
+                    "children": [
+                      { "id": 32, "role": "AXStaticText", "value": "오전 9:12", "help": "2026. 12. 1.", "frame": { "x": 410.0, "y": 240.0, "width": 60.0, "height": 16.0 } },
+                      { "id": 33, "role": "AXButton", "description": "공유", "frame": { "x": 480.0, "y": 240.0, "width": 24.0, "height": 24.0 } },
+                      { "id": 34, "role": "AXStaticText", "value": "sample.pdf", "frame": { "x": 520.0, "y": 215.0, "width": 220.0, "height": 20.0 } },
+                      { "id": 35, "role": "AXStaticText", "value": "용량: 1.5MB", "frame": { "x": 520.0, "y": 240.0, "width": 120.0, "height": 16.0 } }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": 40,
+        "role": "AXScrollArea",
+        "frame": { "x": 0.0, "y": 560.0, "width": 680.0, "height": 120.0 },
+        "children": [
+          {
+            "id": 41,
+            "role": "AXTextArea",
+            "description": "메시지 입력",
+            "value": "",
+            "value_settable": true,
+            "frame": { "x": 10.0, "y": 565.0, "width": 660.0, "height": 100.0 }
+          }
+        ]
+      },
+      {
+        "id": 42,
+        "role": "AXButton",
+        "title": "전송",
+        "enabled": false,
+        "frame": { "x": 700.0, "y": 600.0, "width": 70.0, "height": 32.0 }
+      },
+      {
+        "id": 43,
+        "role": "AXButton",
+        "help": "파일전송 ⌘O",
+        "enabled": true,
+        "frame": { "x": 20.0, "y": 670.0, "width": 28.0, "height": 24.0 }
+      }
+    ]
+  }
+}

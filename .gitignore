@@ -53,3 +53,11 @@ docs/plans/
 docs/superpowers/
 .superpowers/
 capture.jsonl
+
+# Local evidence bundles and private RE configs (never commit)
+.openkakao-evidence/
+*.evidence.json
+*.drift.json
+*.raw-ax.json
+local-re.toml
+docs/local-re/

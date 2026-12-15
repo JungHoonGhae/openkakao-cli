@@ -31,6 +31,7 @@ fn help_lists_expected_subcommands() {
         "delete",
         "mark-read",
         "safe-send",
+        "ax-capture",
     ] {
         assert!(
             stdout.contains(subcmd),
@@ -137,23 +138,118 @@ fn mark_read_without_args_fails() {
 
 #[test]
 fn doctor_json_outputs_valid_json() {
-    let output = cmd().args(["--json", "doctor"]).output().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let xdg_config = home.path().join(".config");
+    let xdg_state = home.path().join(".local/state");
+    let xdg_data = home.path().join(".local/share");
+    let output = cmd()
+        .env("HOME", home.path())
+        .env("XDG_CONFIG_HOME", &xdg_config)
+        .env("XDG_STATE_HOME", &xdg_state)
+        .env("XDG_DATA_HOME", &xdg_data)
+        .env("OPENKAKAO_SKIP_LIVE_AX", "1")
+        .args(["--json", "doctor"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "default doctor --json should preserve exit 0 for backward compatibility"
+    );
     let stdout = String::from_utf8_lossy(&output.stdout);
     let parsed: serde_json::Value =
         serde_json::from_str(&stdout).expect("doctor --json output should be valid JSON");
     assert!(
+        parsed.get("ok").and_then(|v| v.as_bool()).is_some(),
+        "doctor --json output should have boolean 'ok' key"
+    );
+    assert!(
         parsed.get("checks").is_some(),
         "doctor --json output should have 'checks' key"
     );
+    let checks = parsed["checks"]
+        .as_array()
+        .expect("doctor --json 'checks' should be an array");
+    let rest_check = checks
+        .iter()
+        .find(|c| c["check"] == "REST API token")
+        .expect("default doctor should include REST API token check");
+    assert_eq!(rest_check["status"], "warn");
     assert!(
-        parsed["checks"].is_array(),
-        "doctor --json 'checks' should be an array"
+        rest_check["detail"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("skipped (legacy)"),
+        "doctor must skip legacy REST verify_token() when credentials.json is absent: {rest_check}"
     );
 }
 
 #[test]
+fn doctor_strict_exits_one_with_single_json_document_when_check_fails() {
+    let home = tempfile::tempdir().unwrap();
+    let xdg_config = home.path().join(".config");
+    let xdg_state = home.path().join(".local/state");
+    let xdg_data = home.path().join(".local/share");
+    let output = cmd()
+        .env("HOME", home.path())
+        .env("XDG_CONFIG_HOME", &xdg_config)
+        .env("XDG_STATE_HOME", &xdg_state)
+        .env("XDG_DATA_HOME", &xdg_data)
+        .env("OPENKAKAO_SKIP_LIVE_AX", "1")
+        .args(["--json", "doctor", "--strict"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "doctor --strict should exit 1 when any check fails (e.g. missing Cache.db in temp HOME)"
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let parsed: serde_json::Value = serde_json::from_str(&stdout)
+        .expect("doctor --json --strict must emit a single valid JSON object on stdout");
+    assert_eq!(parsed["ok"], serde_json::json!(false));
+    assert!(parsed["checks"].is_array());
+}
+
+#[test]
+fn doctor_ax_only_skips_legacy_server_and_db_checks() {
+    let home = tempfile::tempdir().unwrap();
+    let xdg_config = home.path().join(".config");
+    let xdg_state = home.path().join(".local/state");
+    let xdg_data = home.path().join(".local/share");
+    let output = cmd()
+        .env("HOME", home.path())
+        .env("XDG_CONFIG_HOME", &xdg_config)
+        .env("XDG_STATE_HOME", &xdg_state)
+        .env("XDG_DATA_HOME", &xdg_data)
+        .env("OPENKAKAO_SKIP_LIVE_AX", "1")
+        .args(["--json", "doctor", "--ax-only"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "doctor --ax-only without --strict should exit 0"
+    );
+    let parsed: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("doctor --ax-only --json should be JSON");
+    assert_eq!(parsed["ax_only"], serde_json::json!(true));
+    let checks = parsed["checks"].as_array().unwrap();
+    let names: Vec<&str> = checks.iter().filter_map(|c| c["check"].as_str()).collect();
+    assert!(names.contains(&"Legacy server/DB checks"));
+    assert!(names.contains(&"Notification access (notif-watch)"));
+    assert!(!names.contains(&"Cache.db"));
+    assert!(!names.contains(&"Saved credentials"));
+    assert!(!names.contains(&"REST API token"));
+    assert!(!names.contains(&"Local DB (SQLCipher)"));
+}
+
+#[test]
 fn auth_status_json_outputs_valid_json() {
-    let output = cmd().args(["--json", "auth-status"]).output().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let output = cmd()
+        .env("HOME", home.path())
+        .args(["--json", "auth-status"])
+        .output()
+        .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
     let parsed: serde_json::Value =
         serde_json::from_str(&stdout).expect("auth-status --json output should be valid JSON");
@@ -169,7 +265,12 @@ fn auth_status_json_outputs_valid_json() {
 
 #[test]
 fn cache_stats_json_outputs_valid_json() {
-    let output = cmd().args(["--json", "cache-stats"]).output().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let output = cmd()
+        .env("HOME", home.path())
+        .args(["--json", "cache-stats"])
+        .output()
+        .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
     let parsed: serde_json::Value =
         serde_json::from_str(&stdout).expect("cache-stats --json output should be valid JSON");

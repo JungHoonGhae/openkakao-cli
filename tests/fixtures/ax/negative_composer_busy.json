@@ -1,0 +1,47 @@
+{
+  "draft_present_window": {
+    "id": 1,
+    "role": "AXWindow",
+    "title": "Room-Alpha",
+    "children": [
+      { "id": 2, "role": "AXTable" },
+      {
+        "id": 3,
+        "role": "AXScrollArea",
+        "children": [
+          {
+            "id": 4,
+            "role": "AXTextArea",
+            "description": "메시지 입력",
+            "value": "synthetic unsent draft text",
+            "value_settable": true
+          }
+        ]
+      },
+      { "id": 5, "role": "AXButton", "title": "전송", "enabled": true }
+    ]
+  },
+  "pending_reply_mode_window": {
+    "id": 10,
+    "role": "AXWindow",
+    "title": "Room-Alpha",
+    "children": [
+      { "id": 11, "role": "AXTable" },
+      { "id": 12, "role": "AXStaticText", "value": "User-A에게 답장" },
+      {
+        "id": 13,
+        "role": "AXScrollArea",
+        "children": [
+          {
+            "id": 14,
+            "role": "AXTextArea",
+            "description": "답장 메시지 입력",
+            "value": "",
+            "value_settable": true
+          }
+        ]
+      },
+      { "id": 15, "role": "AXButton", "title": "전송", "enabled": false }
+    ]
+  }
+}

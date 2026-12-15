@@ -513,6 +513,8 @@ pub struct NotifAccess {
     pub kakao_registered: bool,
     /// Whether current Kakao payloads and DB columns match the reader.
     pub schema_compatible: bool,
+    /// Number of malformed KakaoTalk notification records observed (metadata only).
+    pub malformed_count: usize,
     /// Human-readable summary for the doctor row.
     pub detail: String,
 }
@@ -526,6 +528,7 @@ pub fn check_access() -> NotifAccess {
                 db_readable: false,
                 kakao_registered: false,
                 schema_compatible: false,
+                malformed_count: 0,
                 detail: format!("cannot resolve home directory: {e}"),
             }
         }
@@ -535,6 +538,7 @@ pub fn check_access() -> NotifAccess {
             db_readable: false,
             kakao_registered: false,
             schema_compatible: false,
+            malformed_count: 0,
             detail: format!("notification DB not found at {}", path.display()),
         };
     }
@@ -549,6 +553,10 @@ pub fn check_access() -> NotifAccess {
                     warnings: Vec::new(),
                 })
             };
+            let malformed_count = schema_check
+                .as_ref()
+                .map(|snapshot| snapshot.warnings.len())
+                .unwrap_or(0);
             let schema_compatible = schema_check
                 .as_ref()
                 .is_ok_and(|snapshot| snapshot.warnings.is_empty());
@@ -556,6 +564,7 @@ pub fn check_access() -> NotifAccess {
                 db_readable: true,
                 kakao_registered: kakao,
                 schema_compatible,
+                malformed_count,
                 detail: if let Err(error) = &schema_check {
                     format!("notification DB is readable, but its KakaoTalk schema is incompatible: {error}")
                 } else if let Some(snapshot) = schema_check
@@ -580,6 +589,7 @@ pub fn check_access() -> NotifAccess {
             db_readable: false,
             kakao_registered: false,
             schema_compatible: false,
+            malformed_count: 0,
             detail: format!("cannot open notification DB read-only: {e}"),
         },
     }
