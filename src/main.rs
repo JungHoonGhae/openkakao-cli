@@ -111,6 +111,12 @@ struct Cli {
         help = "AX: send, reply, edit or delete in a chat outside [safety] allowed_send_chats without device-owner authentication; needs [safety] allow_skip_allowlist = true (exact names only; same-name chats still refuse)"
     )]
     dangerously_skip_allowlist: bool,
+    #[arg(
+        long,
+        global = true,
+        help = "Wrap untrusted third-party KakaoTalk read/watch output in <UNTRUSTED_KAKAOTALK_DATA> boundary tags (neutralizing embedded closing tags and Bidi controls)"
+    )]
+    quarantine_output: bool,
     #[command(subcommand)]
     command: Commands,
 }
@@ -952,6 +958,12 @@ enum Commands {
         /// Also inspect this open chat window (read-only): composer, 전송 button, file button
         #[arg(long, value_name = "CHAT_NAME")]
         chat: Option<String>,
+        /// Check only the login-free AX and local notification paths (skip legacy Cache.db/REST/LOCO/SQLCipher checks)
+        #[arg(long)]
+        ax_only: bool,
+        /// Exit 1 when any diagnostic check reports FAIL (default exits 0 for backward compatibility)
+        #[arg(long)]
+        strict: bool,
     },
 }
 
@@ -1081,6 +1093,14 @@ fn main() {
     let cli = Cli::parse();
     let json = cli.json;
     if let Err(error) = run(cli) {
+        if error
+            .downcast_ref::<commands::doctor::StrictDoctorFailure>()
+            .is_some()
+        {
+            // `doctor --strict` already printed its full report (JSON or human)
+            // to stdout; avoid emitting a second JSON document on stdout.
+            std::process::exit(1);
+        }
         // Agents read stdout: with --json, failures are a JSON object there
         // too, with a stable `code` and a `fix` hint. Humans get stderr.
         if json {
@@ -1099,6 +1119,7 @@ fn main() {
 }
 
 fn run(cli: Cli) -> Result<()> {
+    util::QUARANTINE_OUTPUT.store(cli.quarantine_output, Ordering::Relaxed);
     let config = load_config()?;
     if cli.dangerously_skip_allowlist && !config.safety.allow_skip_allowlist {
         return Err(error::coded(
@@ -1864,18 +1885,24 @@ fn run(cli: Cli) -> Result<()> {
                         })
                     })
                     .collect();
-                util::output_json(&serde_json::json!({"chats": items}))?;
+                util::output_untrusted_json(&serde_json::json!({
+                    "content_trust": "untrusted_external",
+                    "untrusted_fields": ["chats[].name", "chats[].preview"],
+                    "chats": items,
+                }))?;
             } else {
+                let mut lines = Vec::new();
                 for r in &rows {
-                    println!(
+                    lines.push(format!(
                         "{} · {} unread · {} · {}",
                         util::escape_terminal_text(&r.name),
                         r.unread,
                         util::escape_terminal_text(&r.timestamp),
                         util::escape_terminal_text(&util::truncate(&r.preview, 50))
-                    );
+                    ));
                 }
-                println!("\n{} chats", rows.len());
+                lines.push(format!("\n{} chats", rows.len()));
+                util::output_untrusted_text(&lines.join("\n"));
             }
         }
         Commands::LocalMarkRead { chat_names } => {
@@ -2265,9 +2292,21 @@ fn run(cli: Cli) -> Result<()> {
                 json,
             })?
         }
-        Commands::Doctor { loco, chat } => {
-            commands::doctor::cmd_doctor(json, loco, chat.as_deref(), &config)?
-        }
+        Commands::Doctor {
+            loco,
+            chat,
+            ax_only,
+            strict,
+        } => commands::doctor::cmd_doctor(
+            commands::doctor::DoctorOptions {
+                json,
+                test_loco: loco,
+                chat: chat.as_deref(),
+                ax_only,
+                strict,
+            },
+            &config,
+        )?,
     }
 
     if cli.completion_promise {

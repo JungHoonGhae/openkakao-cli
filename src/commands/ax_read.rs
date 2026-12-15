@@ -36,7 +36,9 @@ pub fn cmd_ax_read(opts: AxReadOptions) -> Result<()> {
                 })
             })
             .collect();
-        crate::util::output_json(&serde_json::json!({
+        crate::util::output_untrusted_json(&serde_json::json!({
+            "content_trust": "untrusted_external",
+            "untrusted_fields": ["chat_name", "messages[].sender", "messages[].text"],
             "chat_name": chat_name,
             "chat_id": view.chat_id,
             "members": view.members,
@@ -47,11 +49,12 @@ pub fn cmd_ax_read(opts: AxReadOptions) -> Result<()> {
     } else {
         // Other people's names and messages can carry terminal escapes.
         use crate::util::escape_terminal_text as esc;
+        let mut lines = Vec::new();
         let mut facts = vec![esc(chat_name)];
         facts.extend(view.chat_id.map(|id| format!("id {id}")));
         facts.extend(view.members.map(|n| format!("{n} members")));
         if facts.len() > 1 {
-            println!("{}\n", facts.join(" · "));
+            lines.push(format!("{}\n", facts.join(" · ")));
         }
         for m in messages {
             let who = match (&m.sender, m.outgoing) {
@@ -66,14 +69,15 @@ pub fn cmd_ax_read(opts: AxReadOptions) -> Result<()> {
             let text: Vec<String> = shown.lines().map(esc).collect();
             let text = text.join("\n");
             match &m.time {
-                Some(t) => println!("[{}] {who}{text}", esc(t)),
-                None => println!("{who}{text}"),
+                Some(t) => lines.push(format!("[{}] {who}{text}", esc(t))),
+                None => lines.push(format!("{who}{text}")),
             }
         }
-        println!(
+        lines.push(format!(
             "\n{} messages (AX scrape, no server contact)",
             messages.len()
-        );
+        ));
+        crate::util::output_untrusted_text(&lines.join("\n"));
     }
 
     Ok(())

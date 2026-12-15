@@ -15,7 +15,7 @@ use crate::commands::watch::{
     dispatch_event, parse_webhook_header, validate_webhook_url, WatchHookConfig, WatchMessageEvent,
     WebhookFormat,
 };
-use crate::util::require_permission;
+use crate::util::{escape_terminal_text, require_permission};
 
 /// Decide whether a chat-list row should fire an event this poll.
 ///
@@ -127,7 +127,9 @@ pub fn cmd_ax_watch(options: AxWatchOptions) -> Result<()> {
                             let event = build_event(row);
                             let human_line = format!(
                                 "[ax-watch] {} (+{} unread): {}",
-                                event.chat_name, event.unread, event.message
+                                escape_terminal_text(&event.chat_name),
+                                event.unread,
+                                escape_terminal_text(&event.message)
                             );
                             dispatch_event(
                                 &event,

@@ -175,12 +175,39 @@ fn print_checks(checks: &[Check]) {
     }
 }
 
-pub fn cmd_doctor(
-    json: bool,
-    test_loco: bool,
-    chat: Option<&str>,
-    config: &OpenKakaoConfig,
-) -> Result<()> {
+#[derive(Debug)]
+pub struct StrictDoctorFailure;
+
+impl std::fmt::Display for StrictDoctorFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("doctor --strict found one or more failing checks")
+    }
+}
+
+impl std::error::Error for StrictDoctorFailure {}
+
+pub struct DoctorOptions<'a> {
+    pub json: bool,
+    pub test_loco: bool,
+    pub chat: Option<&'a str>,
+    pub ax_only: bool,
+    pub strict: bool,
+}
+
+fn has_failing_checks(checks: &[Check]) -> bool {
+    checks
+        .iter()
+        .any(|check| matches!(check.status, CheckStatus::Fail))
+}
+
+pub fn cmd_doctor(opts: DoctorOptions<'_>, config: &OpenKakaoConfig) -> Result<()> {
+    let DoctorOptions {
+        json,
+        test_loco,
+        chat,
+        ax_only,
+        strict,
+    } = opts;
     let mut checks: Vec<Check> = Vec::new();
     let mut installed_version: Option<String> = None;
     let mut saved_app_version: Option<String> = None;
@@ -356,322 +383,7 @@ pub fn cmd_doctor(
     });
     checks.extend(homebrew_check());
 
-    // 3. Cache.db existence and freshness
-    let home = dirs::home_dir().unwrap_or_default();
-    let cache_db =
-        home.join("Library/Containers/com.kakao.KakaoTalkMac/Data/Library/Caches/Cache.db");
-    if cache_db.exists() {
-        match std::fs::metadata(&cache_db) {
-            Ok(meta) => {
-                let modified = meta
-                    .modified()
-                    .ok()
-                    .and_then(|t| t.elapsed().ok())
-                    .map(|d| {
-                        if d.as_secs() < 60 {
-                            format!("{}s ago", d.as_secs())
-                        } else if d.as_secs() < 3600 {
-                            format!("{}m ago", d.as_secs() / 60)
-                        } else if d.as_secs() < 86400 {
-                            format!("{}h ago", d.as_secs() / 3600)
-                        } else {
-                            format!("{}d ago", d.as_secs() / 86400)
-                        }
-                    })
-                    .unwrap_or_else(|| "unknown".into());
-                let size_kb = meta.len() / 1024;
-                let status = if meta
-                    .modified()
-                    .ok()
-                    .and_then(|t| t.elapsed().ok())
-                    .is_some_and(|d| d.as_secs() > 86400)
-                {
-                    CheckStatus::Warn
-                } else {
-                    CheckStatus::Ok
-                };
-                checks.push(Check {
-                    name: "Cache.db".into(),
-                    status,
-                    detail: format!("{}KB, modified {}", size_kb, modified),
-                    ..Default::default()
-                });
-            }
-            Err(e) => {
-                checks.push(Check {
-                    name: "Cache.db".into(),
-                    status: CheckStatus::Warn,
-                    detail: format!("Exists but unreadable: {}", e),
-                    ..Default::default()
-                });
-            }
-        }
-    } else {
-        checks.push(Check {
-            name: "Cache.db".into(),
-            status: CheckStatus::Fail,
-            detail: "Not found. Has KakaoTalk been used on this Mac?".into(),
-            ..Default::default()
-        });
-    }
-
-    // 4. Saved credentials file
-    match crate::credentials::credentials_path() {
-        Ok(path) => {
-            if path.exists() {
-                match load_credentials() {
-                    Ok(Some(creds)) => {
-                        saved_app_version = Some(creds.app_version.clone());
-                        checks.push(Check {
-                            name: "Saved credentials".into(),
-                            status: CheckStatus::Ok,
-                            detail: format!(
-                                "user_id={}, version={}, token={}...",
-                                creds.user_id,
-                                creds.app_version,
-                                creds.oauth_token.chars().take(8).collect::<String>()
-                            ),
-                            ..Default::default()
-                        });
-                    }
-                    Ok(None) => {
-                        checks.push(Check {
-                            name: "Saved credentials".into(),
-                            status: CheckStatus::Warn,
-                            detail: "File exists but empty/invalid".into(),
-                            ..Default::default()
-                        });
-                    }
-                    Err(e) => {
-                        checks.push(Check {
-                            name: "Saved credentials".into(),
-                            status: CheckStatus::Warn,
-                            detail: format!("Parse error: {}", e),
-                            ..Default::default()
-                        });
-                    }
-                }
-            } else {
-                checks.push(Check {
-                    name: "Saved credentials".into(),
-                    status: CheckStatus::Warn,
-                    detail: format!(
-                        "Not found. Run 'openkakao-cli login --save'. ({})",
-                        path.display()
-                    ),
-                    ..Default::default()
-                });
-            }
-        }
-        Err(e) => {
-            checks.push(Check {
-                name: "Saved credentials".into(),
-                status: CheckStatus::Fail,
-                detail: format!("Cannot determine path: {}", e),
-                ..Default::default()
-            });
-        }
-    }
-
-    // 4b. Version drift
-    if let (Some(installed), Some(saved)) = (&installed_version, &saved_app_version) {
-        if installed == saved {
-            checks.push(Check {
-                name: "Version match".into(),
-                status: CheckStatus::Ok,
-                detail: format!("Installed and saved both v{}", installed),
-                ..Default::default()
-            });
-        } else {
-            checks.push(Check {
-                name: "Version drift".into(),
-                status: CheckStatus::Warn,
-                detail: format!(
-                    "Installed v{} != saved v{}. Run `relogin --fresh-xvc` to re-authenticate.",
-                    installed, saved
-                ),
-                ..Default::default()
-            });
-        }
-    }
-
-    // 5. Token validity via REST API
-    let creds_result: Result<KakaoCredentials> = {
-        if let Ok(Some(saved)) = load_credentials() {
-            Ok(saved)
-        } else {
-            let candidates = get_credential_candidates(4).unwrap_or_default();
-            candidates
-                .into_iter()
-                .next()
-                .ok_or_else(|| anyhow::anyhow!("No credentials found"))
-        }
-    };
-    match &creds_result {
-        Ok(creds) => match KakaoRestClient::new(creds.clone()) {
-            Ok(client) => match client.verify_token() {
-                Ok(true) => {
-                    checks.push(Check {
-                        name: "REST API token".into(),
-                        status: CheckStatus::Ok,
-                        detail: format!("Valid (user_id={})", creds.user_id),
-                        ..Default::default()
-                    });
-                }
-                Ok(false) => {
-                    checks.push(Check {
-                        name: "REST API token".into(),
-                        status: CheckStatus::Fail,
-                        detail: "Token rejected. Open KakaoTalk, browse chats, then re-login."
-                            .into(),
-                        ..Default::default()
-                    });
-                }
-                Err(e) => {
-                    checks.push(Check {
-                        name: "REST API token".into(),
-                        status: CheckStatus::Fail,
-                        detail: format!("Request failed: {}", e),
-                        ..Default::default()
-                    });
-                }
-            },
-            Err(e) => {
-                checks.push(Check {
-                    name: "REST API token".into(),
-                    status: CheckStatus::Fail,
-                    detail: format!("Client init failed: {}", e),
-                    ..Default::default()
-                });
-            }
-        },
-        Err(e) => {
-            checks.push(Check {
-                name: "REST API token".into(),
-                status: CheckStatus::Fail,
-                detail: format!("No credentials: {}", e),
-                ..Default::default()
-            });
-        }
-    }
-
-    // 6. LOCO booking connectivity (optional)
-    if test_loco {
-        if let Ok(creds) = &creds_result {
-            let rt = tokio::runtime::Runtime::new()?;
-            let loco_creds = creds.clone();
-            match rt.block_on(async {
-                let client = crate::loco::client::LocoClient::new(loco_creds);
-                client.booking().await
-            }) {
-                Ok(config) => {
-                    let hosts = config
-                        .get_document("ticket")
-                        .ok()
-                        .and_then(|t| t.get_array("lsl").ok())
-                        .map(|arr| {
-                            arr.iter()
-                                .filter_map(|v| v.as_str())
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        })
-                        .unwrap_or_else(|| "none".into());
-                    let ports = config
-                        .get_document("wifi")
-                        .ok()
-                        .and_then(|w| w.get_array("ports").ok())
-                        .map(|arr| {
-                            arr.iter()
-                                .filter_map(|v| v.as_i32())
-                                .map(|p| p.to_string())
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        })
-                        .unwrap_or_else(|| "none".into());
-                    checks.push(Check {
-                        name: "LOCO booking (GETCONF)".into(),
-                        status: CheckStatus::Ok,
-                        detail: format!("hosts=[{}], ports=[{}]", hosts, ports),
-                        ..Default::default()
-                    });
-                }
-                Err(e) => {
-                    checks.push(Check {
-                        name: "LOCO booking (GETCONF)".into(),
-                        status: CheckStatus::Fail,
-                        detail: format!("Connection failed: {}", e),
-                        ..Default::default()
-                    });
-                }
-            }
-        } else {
-            checks.push(Check {
-                name: "LOCO booking (GETCONF)".into(),
-                status: CheckStatus::Fail,
-                detail: "Skipped (no credentials)".into(),
-                ..Default::default()
-            });
-        }
-    }
-
-    // 7. Local database (SQLCipher) access
-    match crate::local_db::LocalDbReader::check_access() {
-        Ok(status) => {
-            let (db_status, detail) = if status.decryptable {
-                (
-                    CheckStatus::Ok,
-                    format!(
-                        "Decryptable. Path: {}",
-                        status.db_path.as_deref().unwrap_or("unknown")
-                    ),
-                )
-            } else if !status.container_exists {
-                (
-                    CheckStatus::Fail,
-                    "KakaoTalk container directory not found".into(),
-                )
-            } else if !status.uuid_available {
-                (
-                    CheckStatus::Fail,
-                    "IOPlatformUUID not available (ioreg failed)".into(),
-                )
-            } else if !status.user_id_available {
-                (
-                    CheckStatus::Fail,
-                    "User ID not found in KakaoTalk preferences".into(),
-                )
-            } else if !status.db_file_found {
-                (
-                    CheckStatus::Warn,
-                    "Database file not found (key derivation may differ)".into(),
-                )
-            } else {
-                (
-                    CheckStatus::Warn,
-                    format!(
-                        "File found but decryption failed. Path: {}",
-                        status.db_path.as_deref().unwrap_or("unknown")
-                    ),
-                )
-            };
-            checks.push(Check {
-                name: "Local DB (SQLCipher)".into(),
-                status: db_status,
-                detail,
-                ..Default::default()
-            });
-        }
-        Err(e) => {
-            checks.push(Check {
-                name: "Local DB (SQLCipher)".into(),
-                status: CheckStatus::Warn,
-                detail: format!("Check failed: {}", e),
-                ..Default::default()
-            });
-        }
-    }
-
-    // 7a2. Notification access (notif-watch receive path)
+    // 2c. Notification access (notif-watch receive path — login-free local path)
     let notif = crate::commands::notif_watch::check_access();
     checks.push(Check {
         name: "Notification access (notif-watch)".into(),
@@ -685,37 +397,360 @@ pub fn cmd_doctor(
         ..Default::default()
     });
 
-    // 7b. LOCO write safety
-    checks.push(Check {
-        name: "LOCO write operations".into(),
-        status: if config.safety.allow_loco_write {
-            CheckStatus::Warn
+    if ax_only {
+        checks.push(Check {
+            name: "Legacy server/DB checks".into(),
+            status: CheckStatus::Ok,
+            detail: "Skipped (--ax-only)".into(),
+            ..Default::default()
+        });
+    } else {
+        // 3. Cache.db existence and freshness
+        let home = dirs::home_dir().unwrap_or_default();
+        let cache_db =
+            home.join("Library/Containers/com.kakao.KakaoTalkMac/Data/Library/Caches/Cache.db");
+        if cache_db.exists() {
+            match std::fs::metadata(&cache_db) {
+                Ok(meta) => {
+                    let modified = meta
+                        .modified()
+                        .ok()
+                        .and_then(|t| t.elapsed().ok())
+                        .map(|d| {
+                            if d.as_secs() < 60 {
+                                format!("{}s ago", d.as_secs())
+                            } else if d.as_secs() < 3600 {
+                                format!("{}m ago", d.as_secs() / 60)
+                            } else if d.as_secs() < 86400 {
+                                format!("{}h ago", d.as_secs() / 3600)
+                            } else {
+                                format!("{}d ago", d.as_secs() / 86400)
+                            }
+                        })
+                        .unwrap_or_else(|| "unknown".into());
+                    let size_kb = meta.len() / 1024;
+                    let status = if meta
+                        .modified()
+                        .ok()
+                        .and_then(|t| t.elapsed().ok())
+                        .is_some_and(|d| d.as_secs() > 86400)
+                    {
+                        CheckStatus::Warn
+                    } else {
+                        CheckStatus::Ok
+                    };
+                    checks.push(Check {
+                        name: "Cache.db".into(),
+                        status,
+                        detail: format!("{}KB, modified {}", size_kb, modified),
+                        ..Default::default()
+                    });
+                }
+                Err(e) => {
+                    checks.push(Check {
+                        name: "Cache.db".into(),
+                        status: CheckStatus::Warn,
+                        detail: format!("Exists but unreadable: {}", e),
+                        ..Default::default()
+                    });
+                }
+            }
         } else {
-            CheckStatus::Ok
-        },
-        detail: if config.safety.allow_loco_write {
-            "ENABLED — send/delete/edit/react allowed (account ban risk)".into()
-        } else {
-            "Disabled (safe). Enable with safety.allow_loco_write = true".into()
-        },
-        ..Default::default()
-    });
+            checks.push(Check {
+                name: "Cache.db".into(),
+                status: CheckStatus::Fail,
+                detail: "Not found. Has KakaoTalk been used on this Mac?".into(),
+                ..Default::default()
+            });
+        }
 
-    // 8. Protocol constants
-    checks.push(Check {
-        name: "Protocol constants".into(),
-        status: CheckStatus::Ok,
-        detail: format!(
-            "handshake_key_type=16, encrypt_type=3 (AES-128-GCM), RSA=2048-bit e=3, booking={}:{}",
-            "booking-loco.kakao.com", 443
-        ),
-        ..Default::default()
-    });
+        // 4. Saved credentials file
+        let mut saved_creds: Option<KakaoCredentials> = None;
+        match crate::credentials::credentials_path() {
+            Ok(path) => {
+                if path.exists() {
+                    match load_credentials() {
+                        Ok(Some(creds)) => {
+                            saved_app_version = Some(creds.app_version.clone());
+                            checks.push(Check {
+                                name: "Saved credentials".into(),
+                                status: CheckStatus::Ok,
+                                detail: format!(
+                                    "user_id={}, version={}, token={}...",
+                                    creds.user_id,
+                                    creds.app_version,
+                                    creds.oauth_token.chars().take(8).collect::<String>()
+                                ),
+                                ..Default::default()
+                            });
+                            saved_creds = Some(creds);
+                        }
+                        Ok(None) => {
+                            checks.push(Check {
+                                name: "Saved credentials".into(),
+                                status: CheckStatus::Warn,
+                                detail: "File exists but empty/invalid".into(),
+                                ..Default::default()
+                            });
+                        }
+                        Err(e) => {
+                            checks.push(Check {
+                                name: "Saved credentials".into(),
+                                status: CheckStatus::Warn,
+                                detail: format!("Parse error: {}", e),
+                                ..Default::default()
+                            });
+                        }
+                    }
+                } else {
+                    checks.push(Check {
+                        name: "Saved credentials".into(),
+                        status: CheckStatus::Warn,
+                        detail: format!(
+                            "Not found (optional for login-free AX commands). ({})",
+                            path.display()
+                        ),
+                        ..Default::default()
+                    });
+                }
+            }
+            Err(e) => {
+                checks.push(Check {
+                    name: "Saved credentials".into(),
+                    status: CheckStatus::Fail,
+                    detail: format!("Cannot determine path: {}", e),
+                    ..Default::default()
+                });
+            }
+        }
+
+        // 4b. Version drift
+        if let (Some(installed), Some(saved)) = (&installed_version, &saved_app_version) {
+            if installed == saved {
+                checks.push(Check {
+                    name: "Version match".into(),
+                    status: CheckStatus::Ok,
+                    detail: format!("Installed and saved both v{}", installed),
+                    ..Default::default()
+                });
+            } else {
+                checks.push(Check {
+                    name: "Version drift".into(),
+                    status: CheckStatus::Warn,
+                    detail: format!(
+                        "Installed v{} != saved v{}. Run `relogin --fresh-xvc` to re-authenticate.",
+                        installed, saved
+                    ),
+                    ..Default::default()
+                });
+            }
+        }
+
+        // 5. Token validity via REST API (legacy; skipped when credentials.json is absent)
+        if let Some(creds) = &saved_creds {
+            match KakaoRestClient::new(creds.clone()) {
+                Ok(client) => match client.verify_token() {
+                    Ok(true) => {
+                        checks.push(Check {
+                            name: "REST API token".into(),
+                            status: CheckStatus::Ok,
+                            detail: format!("Valid (user_id={})", creds.user_id),
+                            ..Default::default()
+                        });
+                    }
+                    Ok(false) => {
+                        checks.push(Check {
+                            name: "REST API token".into(),
+                            status: CheckStatus::Fail,
+                            detail: "Token rejected. Open KakaoTalk, browse chats, then re-login."
+                                .into(),
+                            ..Default::default()
+                        });
+                    }
+                    Err(e) => {
+                        checks.push(Check {
+                            name: "REST API token".into(),
+                            status: CheckStatus::Fail,
+                            detail: format!("Request failed: {}", e),
+                            ..Default::default()
+                        });
+                    }
+                },
+                Err(e) => {
+                    checks.push(Check {
+                        name: "REST API token".into(),
+                        status: CheckStatus::Fail,
+                        detail: format!("Client init failed: {}", e),
+                        ..Default::default()
+                    });
+                }
+            }
+        } else {
+            checks.push(Check {
+                name: "REST API token".into(),
+                status: CheckStatus::Warn,
+                detail: "skipped (legacy): no saved credentials.json; login-free AX commands do not use REST auth".into(),
+                ..Default::default()
+            });
+        }
+
+        // 6. LOCO booking connectivity (optional)
+        if test_loco {
+            let loco_creds = saved_creds.clone().or_else(|| {
+                get_credential_candidates(4)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .next()
+            });
+            if let Some(loco_creds) = loco_creds {
+                let rt = tokio::runtime::Runtime::new()?;
+                match rt.block_on(async {
+                    let client = crate::loco::client::LocoClient::new(loco_creds);
+                    client.booking().await
+                }) {
+                    Ok(config) => {
+                        let hosts = config
+                            .get_document("ticket")
+                            .ok()
+                            .and_then(|t| t.get_array("lsl").ok())
+                            .map(|arr| {
+                                arr.iter()
+                                    .filter_map(|v| v.as_str())
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            })
+                            .unwrap_or_else(|| "none".into());
+                        let ports = config
+                            .get_document("wifi")
+                            .ok()
+                            .and_then(|w| w.get_array("ports").ok())
+                            .map(|arr| {
+                                arr.iter()
+                                    .filter_map(|v| v.as_i32())
+                                    .map(|p| p.to_string())
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            })
+                            .unwrap_or_else(|| "none".into());
+                        checks.push(Check {
+                            name: "LOCO booking (GETCONF)".into(),
+                            status: CheckStatus::Ok,
+                            detail: format!("hosts=[{}], ports=[{}]", hosts, ports),
+                            ..Default::default()
+                        });
+                    }
+                    Err(e) => {
+                        checks.push(Check {
+                            name: "LOCO booking (GETCONF)".into(),
+                            status: CheckStatus::Fail,
+                            detail: format!("Connection failed: {}", e),
+                            ..Default::default()
+                        });
+                    }
+                }
+            } else {
+                checks.push(Check {
+                    name: "LOCO booking (GETCONF)".into(),
+                    status: CheckStatus::Fail,
+                    detail: "Skipped (no credentials)".into(),
+                    ..Default::default()
+                });
+            }
+        }
+
+        // 7. Local database (SQLCipher) access
+        match crate::local_db::LocalDbReader::check_access() {
+            Ok(status) => {
+                let (db_status, detail) = if status.decryptable {
+                    (
+                        CheckStatus::Ok,
+                        format!(
+                            "Decryptable. Path: {}",
+                            status.db_path.as_deref().unwrap_or("unknown")
+                        ),
+                    )
+                } else if !status.container_exists {
+                    (
+                        CheckStatus::Fail,
+                        "KakaoTalk container directory not found".into(),
+                    )
+                } else if !status.uuid_available {
+                    (
+                        CheckStatus::Fail,
+                        "IOPlatformUUID not available (ioreg failed)".into(),
+                    )
+                } else if !status.user_id_available {
+                    (
+                        CheckStatus::Fail,
+                        "User ID not found in KakaoTalk preferences".into(),
+                    )
+                } else if !status.db_file_found {
+                    (
+                        CheckStatus::Warn,
+                        "Database file not found (key derivation may differ)".into(),
+                    )
+                } else {
+                    (
+                        CheckStatus::Warn,
+                        format!(
+                            "File found but decryption failed. Path: {}",
+                            status.db_path.as_deref().unwrap_or("unknown")
+                        ),
+                    )
+                };
+                checks.push(Check {
+                    name: "Local DB (SQLCipher)".into(),
+                    status: db_status,
+                    detail,
+                    ..Default::default()
+                });
+            }
+            Err(e) => {
+                checks.push(Check {
+                    name: "Local DB (SQLCipher)".into(),
+                    status: CheckStatus::Warn,
+                    detail: format!("Check failed: {}", e),
+                    ..Default::default()
+                });
+            }
+        }
+
+        // 7b. LOCO write safety
+        checks.push(Check {
+            name: "LOCO write operations".into(),
+            status: if config.safety.allow_loco_write {
+                CheckStatus::Warn
+            } else {
+                CheckStatus::Ok
+            },
+            detail: if config.safety.allow_loco_write {
+                "ENABLED — send/delete/edit/react allowed (account ban risk)".into()
+            } else {
+                "Disabled (safe). Enable with safety.allow_loco_write = true".into()
+            },
+            ..Default::default()
+        });
+
+        // 8. Protocol constants
+        checks.push(Check {
+            name: "Protocol constants".into(),
+            status: CheckStatus::Ok,
+            detail: format!(
+                "handshake_key_type=16, encrypt_type=3 (AES-128-GCM), RSA=2048-bit e=3, booking={}:{}",
+                "booking-loco.kakao.com", 443
+            ),
+            ..Default::default()
+        });
+    }
+
+    let has_fail = has_failing_checks(&checks);
 
     // Output
     if json {
         let items: Vec<serde_json::Value> = checks.iter().map(check_json).collect();
         let out = serde_json::json!({
+            "ok": !has_fail,
+            "ax_only": ax_only,
             "checks": items,
             "recovery_state": recovery,
             "safety_state": safety,
@@ -726,13 +761,18 @@ pub fn cmd_doctor(
         println!();
         print_checks(&checks);
 
-        if !test_loco {
+        if !ax_only && !test_loco {
             println!();
+            println!("  Tip: run with --ax-only to check only the login-free AX path, or --strict to exit 1 on any failure.");
             println!("  Tip: run with --loco to also test LOCO booking connectivity.");
         }
         println!(
             "  Tip: run 'openkakao-cli auth-status --json' for the raw persisted recovery state."
         );
+    }
+
+    if strict && has_fail {
+        return Err(StrictDoctorFailure.into());
     }
 
     Ok(())
@@ -774,5 +814,40 @@ mod tests {
         assert_eq!(coded["status"], "warn");
         assert_eq!(coded["code"], "chat_list_filtered");
         assert_eq!(coded["fix"], "clear it");
+    }
+
+    #[test]
+    fn has_failing_checks_distinguishes_warn_from_fail() {
+        let ok_warn = vec![
+            Check {
+                name: "a".into(),
+                status: CheckStatus::Ok,
+                detail: "ok".into(),
+                ..Default::default()
+            },
+            Check {
+                name: "b".into(),
+                status: CheckStatus::Warn,
+                detail: "warn".into(),
+                ..Default::default()
+            },
+        ];
+        assert!(!has_failing_checks(&ok_warn));
+
+        let with_fail = vec![
+            Check {
+                name: "a".into(),
+                status: CheckStatus::Ok,
+                detail: "ok".into(),
+                ..Default::default()
+            },
+            Check {
+                name: "c".into(),
+                status: CheckStatus::Fail,
+                detail: "fail".into(),
+                ..Default::default()
+            },
+        ];
+        assert!(has_failing_checks(&with_fail));
     }
 }

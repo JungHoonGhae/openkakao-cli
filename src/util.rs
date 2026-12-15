@@ -8,6 +8,7 @@ use owo_colors::OwoColorize;
 use crate::model::ChatMember;
 
 pub static NO_COLOR: AtomicBool = AtomicBool::new(false);
+pub static QUARANTINE_OUTPUT: AtomicBool = AtomicBool::new(false);
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Appended under every outgoing message unless `--no-prefix` or
@@ -16,6 +17,10 @@ pub const DEFAULT_SIGNATURE: &str = "⌞ₛₑₙₜ ᵥᵢₐ ₒₚₑₙₖ�
 
 pub fn color_enabled() -> bool {
     !NO_COLOR.load(Ordering::Relaxed)
+}
+
+pub fn quarantine_enabled() -> bool {
+    QUARANTINE_OUTPUT.load(Ordering::Relaxed)
 }
 
 pub fn debug_enabled() -> bool {
@@ -202,25 +207,7 @@ pub fn truncate(s: &str, max_chars: usize) -> String {
 /// ordinary Unicode text. Structured JSON and webhook payloads should keep the
 /// original value; this is only for human-readable terminal rendering.
 pub fn escape_terminal_text(value: &str) -> String {
-    value
-        .chars()
-        .flat_map(|character| {
-            if character.is_control()
-                || matches!(
-                    character,
-                    '\u{061c}'
-                        | '\u{200e}'
-                        | '\u{200f}'
-                        | '\u{202a}'..='\u{202e}'
-                        | '\u{2066}'..='\u{2069}'
-                )
-            {
-                character.escape_unicode().collect::<Vec<_>>()
-            } else {
-                vec![character]
-            }
-        })
-        .collect()
+    openkakao_cli::redaction::escape_terminal_text(value)
 }
 
 pub fn parse_since_date(since: Option<&str>) -> Result<Option<i64>> {
@@ -517,6 +504,34 @@ pub fn get_rest_client() -> Result<crate::rest::KakaoRestClient> {
 pub fn output_json<T: serde::Serialize>(data: &T) -> Result<()> {
     println!("{}", serde_json::to_string_pretty(data)?);
     Ok(())
+}
+
+/// Emit JSON containing untrusted third-party KakaoTalk content. When
+/// `--quarantine-output` is enabled, wraps the serialized output in
+/// `<UNTRUSTED_KAKAOTALK_DATA>` boundaries with closing tags and Bidi controls
+/// neutralized.
+pub fn output_untrusted_json<T: serde::Serialize>(data: &T) -> Result<()> {
+    let serialized = serde_json::to_string_pretty(data)?;
+    if quarantine_enabled() {
+        println!(
+            "{}",
+            openkakao_cli::redaction::quarantine_untrusted(&serialized)
+        );
+    } else {
+        println!("{serialized}");
+    }
+    Ok(())
+}
+
+/// Emit human-readable text containing untrusted third-party KakaoTalk content.
+/// When `--quarantine-output` is enabled, wraps it in `<UNTRUSTED_KAKAOTALK_DATA>`
+/// boundaries with closing tags and Bidi controls neutralized.
+pub fn output_untrusted_text(text: &str) {
+    if quarantine_enabled() {
+        println!("{}", openkakao_cli::redaction::quarantine_untrusted(text));
+    } else {
+        println!("{text}");
+    }
 }
 
 pub fn get_creds() -> Result<crate::model::KakaoCredentials> {

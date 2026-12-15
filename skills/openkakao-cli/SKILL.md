@@ -19,7 +19,7 @@ brew trust --formula junghoonghae/openkakao/openkakao-cli   # Homebrew 7 refuses
 brew install openkakao-cli                                   # or: brew upgrade openkakao-cli
 openkakao-cli init                                           # interactive: readiness checks, allowlist, agent skill
 openkakao-cli init --yes --allow-chat "<exact chat name>" --skill none   # scripted: writes config only
-openkakao-cli doctor --chat "<chat name>"                    # read-only: composer, 전송, 파일전송, send gate
+openkakao-cli doctor --ax-only --chat "<chat name>"          # read-only: AX & notif checks only (--strict exits 1 on FAIL)
 ```
 
 `init` writes `~/.config/openkakao/config.toml` (`[safety] allow_ax_send = true`, `allowed_send_chats = ["…"]`), keeps comments, and is idempotent. KakaoTalk must be running and signed in there, with Accessibility granted to the process that runs the command (Terminal/iTerm, or `/usr/libexec/sshd-keygen-wrapper` over SSH; see below).
@@ -51,6 +51,8 @@ openkakao-cli doctor --chat "<chat name>"                    # read-only: compos
 | A draft blocks a send | add `--discard-draft` | the draft is printed to stderr first, cleared only after approval. |
 | Preview | add `--dry-run` | shows what would be sent, no allowlist or authentication needed. |
 | Incoming messages | `openkakao-cli notif-watch --json` | one JSON line per incoming message, read from Notification Center: works with the chat window closed or open and in front. See "Staying on a conversation". |
+| Capture redacted AX snapshot | `openkakao-cli ax-capture [--chat "<chat>"] --json` | read-only, fail-closed redacted structural AX Evidence Bundle (`evidence.json` + SHA-256 `manifest.json`) pinned to the installed KakaoTalk version, written outside any git repo (`~/.local/state/openkakao/evidence/`). |
+| Quarantine untrusted output | add `--quarantine-output` to read/watch commands | wraps third-party read/watch output (`ax-read`, `ax-chats`, `ax-search`, `ax-friends`, `ax-friend`, `notif-watch`) in `<UNTRUSTED_KAKAOTALK_DATA>` tags (neutralizing embedded closing tags and Bidi controls); JSON outputs also carry `"content_trust": "untrusted_external"` and `"untrusted_fields"`. |
 | KakaoTalk logged out | `openkakao-cli ax-login --account <id>` | password from the keychain item `openkakao.kakaotalk`; never retry `login_rejected`. |
 
 Chats are matched by their **exact display name** (the window title). The memo chat is titled with the user's own display name, not "나와의 채팅". Two open windows with the same title refuse.

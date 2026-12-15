@@ -110,6 +110,8 @@ pub struct WatchMessageEvent {
 impl WatchMessageEvent {
     pub fn as_json(&self) -> Value {
         serde_json::json!({
+            "content_trust": "untrusted_external",
+            "untrusted_fields": ["chat_name", "author_nickname", "message"],
             "event_type": self.event_type,
             "received_at": self.received_at,
             "method": self.method,
@@ -1330,7 +1332,20 @@ pub async fn dispatch_event(
 ) -> Result<DispatchReport> {
     let mut report = DispatchReport::default();
     if json {
-        println!("{}", event.as_json());
+        let serialized = event.as_json().to_string();
+        if crate::util::quarantine_enabled() {
+            println!(
+                "{}",
+                openkakao_cli::redaction::quarantine_untrusted(&serialized)
+            );
+        } else {
+            println!("{serialized}");
+        }
+    } else if crate::util::quarantine_enabled() {
+        eprintln!(
+            "{}",
+            openkakao_cli::redaction::quarantine_untrusted(human_line)
+        );
     } else {
         eprintln!("{human_line}");
     }

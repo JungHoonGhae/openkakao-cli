@@ -16,19 +16,26 @@ pub fn cmd_ax_friends(query: Option<&str>, favorites: bool, json: bool) -> Resul
             .iter()
             .map(|f| serde_json::json!({"name": f.name, "status": f.status}))
             .collect();
-        crate::util::output_json(&serde_json::json!({"query": query, "friends": items}))?;
+        crate::util::output_untrusted_json(&serde_json::json!({
+            "content_trust": "untrusted_external",
+            "untrusted_fields": ["friends[].name", "friends[].status"],
+            "query": query,
+            "friends": items,
+        }))?;
     } else if friends.is_empty() {
         match query {
             Some(query) => println!("No friend matches \"{}\".", esc(query)),
             None => println!("No friend has a birthday around today."),
         }
     } else {
+        let mut lines = Vec::new();
         for f in &friends {
             match &f.status {
-                Some(status) => println!("{} · {}", esc(&f.name), esc(status)),
-                None => println!("{}", esc(&f.name)),
+                Some(status) => lines.push(format!("{} · {}", esc(&f.name), esc(status))),
+                None => lines.push(esc(&f.name)),
             }
         }
+        crate::util::output_untrusted_text(&lines.join("\n"));
     }
     Ok(())
 }
@@ -61,7 +68,9 @@ pub fn cmd_ax_friend(opts: AxFriendOptions) -> Result<()> {
     }
     let info = ax_send::friend_via_ax(opts.name, opts.memo, opts.rename)?;
     if opts.json {
-        crate::util::output_json(&serde_json::json!({
+        crate::util::output_untrusted_json(&serde_json::json!({
+            "content_trust": "untrusted_external",
+            "untrusted_fields": ["name", "nickname", "own_name", "memo"],
             "name": info.name,
             "nickname": info.nickname,
             "own_name": info.own_name,
@@ -69,18 +78,19 @@ pub fn cmd_ax_friend(opts: AxFriendOptions) -> Result<()> {
             "status": if changing { "verified" } else { "read" },
         }))?;
     } else {
-        println!("{}", esc(&info.name));
+        let mut lines = vec![esc(&info.name)];
         if let Some(own) = &info.own_name {
-            println!("  friend's own name: {}", esc(own));
+            lines.push(format!("  friend's own name: {}", esc(own)));
         }
-        println!(
+        lines.push(format!(
             "  memo (only you see it): {}",
             if info.memo.is_empty() {
                 "-".to_string()
             } else {
                 esc(&info.memo)
             }
-        );
+        ));
+        crate::util::output_untrusted_text(&lines.join("\n"));
     }
     Ok(())
 }

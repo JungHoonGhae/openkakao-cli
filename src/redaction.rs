@@ -253,26 +253,54 @@ pub fn redact_window(window: &AxWindowSnapshot) -> AxWindowSnapshot {
     }
 }
 
+fn is_redaction_separator(c: char) -> bool {
+    c.is_whitespace() || is_unsafe_terminal_char(c) || matches!(c, '{' | '}' | '\\' | '<' | '>')
+}
+
+/// Length in bytes of an ANSI CSI sequence (`ESC [` ... final byte) at the
+/// start of `s`, if present.
+fn ansi_csi_prefix_len(s: &str) -> usize {
+    let bytes = s.as_bytes();
+    if bytes.len() < 3 || bytes[0] != 0x1b || bytes[1] != b'[' {
+        return 0;
+    }
+    let mut idx = 2;
+    while idx < bytes.len() && (0x20..=0x3f).contains(&bytes[idx]) {
+        idx += 1;
+    }
+    if idx < bytes.len() && (0x40..=0x7e).contains(&bytes[idx]) {
+        idx + 1
+    } else {
+        0
+    }
+}
+
 /// Mask common PII and secret token patterns (emails, phone numbers, long
 /// opaque bearer/hex tokens) in free-form diagnostic or dialog text.
 pub fn redact_pii_and_tokens(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut rest = input;
     while !rest.is_empty() {
-        let ws_len = rest
+        let csi_len = ansi_csi_prefix_len(rest);
+        if csi_len > 0 {
+            out.push_str(&rest[..csi_len]);
+            rest = &rest[csi_len..];
+            continue;
+        }
+        let sep_len = rest
             .char_indices()
-            .take_while(|(_, c)| c.is_whitespace())
+            .take_while(|(_, c)| is_redaction_separator(*c))
             .last()
             .map(|(i, c)| i + c.len_utf8())
             .unwrap_or(0);
-        if ws_len > 0 {
-            out.push_str(&rest[..ws_len]);
-            rest = &rest[ws_len..];
+        if sep_len > 0 {
+            out.push_str(&rest[..sep_len]);
+            rest = &rest[sep_len..];
             continue;
         }
         let tok_len = rest
             .char_indices()
-            .take_while(|(_, c)| !c.is_whitespace())
+            .take_while(|(_, c)| !is_redaction_separator(*c))
             .last()
             .map(|(i, c)| i + c.len_utf8())
             .unwrap_or(rest.len());
@@ -357,6 +385,22 @@ pub fn sanitize_dialog_text(raw: &str, max_chars: usize) -> String {
         truncated.push_str("...");
         truncated
     }
+}
+
+/// Redacted diagnostic detail for a non-empty chat-list search query in `doctor`.
+pub fn format_redacted_search_filter(term: &str) -> String {
+    format!(
+        "filtered (query_len={}); only matching rows are listed",
+        term.chars().count()
+    )
+}
+
+/// Redacted diagnostic detail for an unsent draft in `doctor`.
+pub fn format_redacted_draft_warning(draft: &str) -> String {
+    format!(
+        "holds a {}-character draft (redacted); sends refuse to touch it unless --discard-draft",
+        draft.chars().count()
+    )
 }
 
 /// Wrap untrusted third-party KakaoTalk output in `<UNTRUSTED_KAKAOTALK_DATA>`

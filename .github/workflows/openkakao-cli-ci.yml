@@ -98,7 +98,7 @@ jobs:
         run: cargo clippy --manifest-path "$MANIFEST" -- -D warnings
 
       - name: Cargo test (macOS)
-        run: cargo test --lib --bins --test ax_tree_fixture_test --manifest-path "$MANIFEST"
+        run: cargo test --lib --bins --test ax_tree_fixture_test --test evidence_bundle_test --test redaction_boundary_test --test cli_test --manifest-path "$MANIFEST"
 
       - name: Build release
         run: cargo build --release --manifest-path "$MANIFEST"

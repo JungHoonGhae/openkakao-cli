@@ -615,7 +615,6 @@ fn should_restore_focus(previous: Option<i32>, current: Option<i32>, kakao_pid: 
 #[cfg(test)]
 use crate::ax_tree::{
     clock_of, is_cancel_title, is_clock_label, is_uploading_label, preview_send_count,
-    CANCEL_TITLES,
 };
 
 /// The single window a signed-out KakaoTalk shows (it reuses the
@@ -4025,7 +4024,9 @@ function run(argv) {
                     Some(term) => coded(
                         ErrorCode::ChatListFiltered,
                         format!(
-                            "chat '{chat_display_name}' is not in KakaoTalk's chat list, which is filtered by the search term '{term}'"
+                            "chat '{}' is not in KakaoTalk's chat list, which is filtered (query_len={})",
+                            crate::util::escape_terminal_text(chat_display_name),
+                            term.chars().count()
                         ),
                     ),
                     None if search.is_some() => {
@@ -5386,7 +5387,8 @@ end run
             let Some(sheet) = window_sheet(window) else {
                 return Ok(());
             };
-            let text = sheet_text(&sheet);
+            let raw_text = sheet_text(&sheet);
+            let safe_text = openkakao_cli::redaction::sanitize_dialog_text(&raw_text, 160);
             let buttons = sheet_buttons(&sheet)?;
             let facts: Vec<super::SheetButton> =
                 buttons.iter().map(|(_, facts)| facts.clone()).collect();
@@ -5394,11 +5396,11 @@ end run
                 return Err(coded(
                     ErrorCode::ChatDialogOpen,
                     format!(
-                        "KakaoTalk shows a dialog in this chat window ({text:?}); nothing was sent"
+                        "KakaoTalk shows a dialog in this chat window ({safe_text:?}); nothing was sent"
                     ),
                 ));
             }
-            eprintln!("Dismissing a KakaoTalk alert left in the chat window: {text:?}");
+            eprintln!("Dismissing a KakaoTalk alert left in the chat window: {safe_text:?}");
             buttons[0]
                 .0
                 .perform_action(&CFString::new(kAXPressAction))
@@ -5410,7 +5412,7 @@ end run
                 if Instant::now() >= deadline {
                     return Err(coded(
                         ErrorCode::ChatDialogOpen,
-                        format!("KakaoTalk's alert ({text:?}) did not close after 확인/OK; nothing was sent"),
+                        format!("KakaoTalk's alert ({safe_text:?}) did not close after 확인/OK; nothing was sent"),
                     ));
                 }
                 sleep(Duration::from_millis(50));
@@ -8975,10 +8977,11 @@ end run
             return Ok(false);
         };
         let texts = static_texts(sheet);
+        let safe_dialog = openkakao_cli::redaction::sanitize_dialog_text(&texts.join(" · "), 160);
         if !super::is_dismissable_login_sheet(&texts) {
             return Err(coded(
                 ErrorCode::LoginNeedsHuman,
-                format!("KakaoTalk's sign-in window shows an unrecognized dialog: {texts:?}"),
+                format!("KakaoTalk's sign-in window shows an unrecognized dialog: {safe_dialog:?}"),
             ));
         }
         let mut buttons = Vec::new();
@@ -8986,7 +8989,7 @@ end run
         let ok = buttons
             .iter()
             .find(|button| button.title.as_deref() == Some("확인"))
-            .ok_or_else(|| anyhow!("the sign-in dialog {texts:?} has no 확인 button"))?;
+            .ok_or_else(|| anyhow!("the sign-in dialog {safe_dialog:?} has no 확인 button"))?;
         ok.element
             .perform_action(&CFString::new(kAXPressAction))
             .map_err(|error| anyhow!("could not confirm the sign-in dialog: {error:?}"))?;
@@ -9036,11 +9039,14 @@ end run
             fields.iter().copied().find(|field| is_secure(field)),
             fields.iter().copied().find(|field| !is_secure(field)),
         ) else {
+            let safe_texts = openkakao_cli::redaction::sanitize_dialog_text(
+                &static_texts(&snap).join(" · "),
+                160,
+            );
             return Err(coded(
                 ErrorCode::LoginNeedsHuman,
                 format!(
-                    "KakaoTalk's sign-in window shows no account/password form: {:?}",
-                    static_texts(&snap)
+                    "KakaoTalk's sign-in window shows no account/password form: {safe_texts:?}"
                 ),
             ));
         };
@@ -9120,9 +9126,11 @@ end run
                     .and_then(|window| snapshot_shallow(&window).ok())
                     .map(|snap| static_texts(&snap))
                     .unwrap_or_default();
+                let safe_texts =
+                    openkakao_cli::redaction::sanitize_dialog_text(&texts.join(" · "), 160);
                 return Err(coded(
                     ErrorCode::LoginNeedsHuman,
-                    format!("KakaoTalk did not finish signing in within 20s: {texts:?}"),
+                    format!("KakaoTalk did not finish signing in within 20s: {safe_texts:?}"),
                 ));
             }
         }
@@ -9347,7 +9355,7 @@ end run
                             Some(term) => check(
                                 "Chat-list search",
                                 Warn,
-                                format!("filtered by '{term}'; only matching rows are listed"),
+                                openkakao_cli::redaction::format_redacted_search_filter(&term),
                                 Some(ErrorCode::ChatListFiltered),
                             ),
                             None => check("Chat-list search", Pass, "empty", None),
@@ -9408,14 +9416,7 @@ end run
                 Some(draft) => check(
                     "Composer",
                     Warn,
-                    format!(
-                        "holds a {}-character draft ({}); sends refuse to touch it unless --discard-draft",
-                        draft.chars().count(),
-                        serde_json::to_string(&crate::util::escape_terminal_text(
-                            &crate::util::truncate(draft, 20)
-                        ))
-                        .unwrap_or_default()
-                    ),
+                    openkakao_cli::redaction::format_redacted_draft_warning(draft),
                     None,
                 ),
                 None => check("Composer", Fail, "found but unreadable", None),
