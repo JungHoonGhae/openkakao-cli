@@ -17,7 +17,7 @@ mod safe_send;
 mod state;
 mod util;
 
-use openkakao_cli::{ax_tree, error};
+use openkakao_cli::{ax_tree, error, evidence};
 
 use std::io;
 use std::sync::atomic::Ordering;
@@ -932,6 +932,18 @@ enum Commands {
         #[arg(long)]
         all_spaces: bool,
     },
+    /// Capture a version-pinned, fail-closed redacted AX Evidence Bundle and
+    /// SHA-256 integrity manifest locally (read-only, never writes to tracked
+    /// git paths)
+    AxCapture {
+        /// Also capture this already-open chat window's redacted structural AX tree
+        #[arg(long, value_name = "CHAT_NAME")]
+        chat: Option<String>,
+        /// Output directory root (defaults to ~/.local/state/openkakao/evidence;
+        /// refuses non-gitignored paths inside a git repository)
+        #[arg(long, value_name = "DIR")]
+        out: Option<std::path::PathBuf>,
+    },
     /// Run diagnostic checks on KakaoTalk installation and connectivity
     Doctor {
         /// Also test LOCO booking connectivity (makes network request)
@@ -1058,6 +1070,7 @@ fn should_warn_about_server_login(command: &Commands) -> bool {
             | Commands::AxFriend { .. }
             | Commands::AxSearch { .. }
             | Commands::AxWatch { .. }
+            | Commands::AxCapture { .. }
             | Commands::NotifWatch { .. }
             | Commands::Init { .. }
             | Commands::Doctor { .. }
@@ -2245,6 +2258,13 @@ fn run(cli: Cli) -> Result<()> {
             all_spaces,
             json,
         })?,
+        Commands::AxCapture { chat, out } => {
+            commands::ax_capture::cmd_ax_capture(commands::ax_capture::AxCaptureOptions {
+                chat: chat.as_deref(),
+                out: out.as_deref(),
+                json,
+            })?
+        }
         Commands::Doctor { loco, chat } => {
             commands::doctor::cmd_doctor(json, loco, chat.as_deref(), &config)?
         }

@@ -1028,6 +1028,15 @@ pub(crate) enum AxCheckStatus {
     Fail,
 }
 
+/// Read-only raw AX tree capture handed straight into `evidence::build_evidence_bundle`
+/// (which enforces fail-closed redaction before any bytes hit disk).
+#[derive(Debug, Default)]
+pub(crate) struct AxCaptureRaw {
+    pub main_window: Option<ax_tree::AxWindowSnapshot>,
+    pub chat_window: Option<ax_tree::AxWindowSnapshot>,
+    pub limitations: Vec<String>,
+}
+
 /// One read-only AX readiness check for `doctor` and `init`.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[derive(Debug, Clone)]
@@ -9451,6 +9460,72 @@ end run
         checks
     }
 
+    /// Read-only shallow structural AX snapshot of KakaoTalk's main window and
+    /// an optional already-open chat window for `ax-capture`. Never presses,
+    /// opens, focuses, or raises any window.
+    pub fn capture_ax_evidence(chat: Option<&str>) -> super::AxCaptureRaw {
+        let mut out = super::AxCaptureRaw::default();
+        if !unsafe { AXIsProcessTrusted() } {
+            out.limitations
+                .push("accessibility_not_granted: cannot read live AX tree".to_string());
+            return out;
+        }
+        let pid = match find_kakaotalk_pid() {
+            Ok(pid) => pid,
+            Err(err) => {
+                out.limitations
+                    .push(format!("kakaotalk_target_unavailable: {}", err));
+                return out;
+            }
+        };
+        let app = match bounded_application(pid) {
+            Ok(app) => app,
+            Err(err) => {
+                out.limitations
+                    .push(format!("ax_application_unavailable: {}", err));
+                return out;
+            }
+        };
+
+        let build_window_snap = |window: &AXUIElement| -> Result<ax_tree::AxWindowSnapshot> {
+            let snap = snapshot_with_options(window, true, true)?;
+            let mut meta = window_metadata(&app, window);
+            meta.root = snap.to_tree_node();
+            Ok(meta)
+        };
+
+        match find_main_window(&app) {
+            Ok(main_window) => match build_window_snap(&main_window) {
+                Ok(snap) => out.main_window = Some(snap),
+                Err(err) => out
+                    .limitations
+                    .push(format!("main_window_snapshot_failed: {err}")),
+            },
+            Err(err) => out
+                .limitations
+                .push(format!("main_window_unavailable: {err}")),
+        }
+
+        if let Some(chat_name) = chat {
+            match find_chat_window(&app, chat_name) {
+                Ok(Some(chat_window)) => match build_window_snap(&chat_window) {
+                    Ok(snap) => out.chat_window = Some(snap),
+                    Err(err) => out
+                        .limitations
+                        .push(format!("chat_window_snapshot_failed: {err}")),
+                },
+                Ok(None) => out
+                    .limitations
+                    .push("requested_chat_window_not_open".to_string()),
+                Err(err) => out
+                    .limitations
+                    .push(format!("chat_window_lookup_failed: {err}")),
+            }
+        }
+
+        out
+    }
+
     #[cfg(test)]
     mod tests {
         use super::*;
@@ -9521,12 +9596,12 @@ end run
 
 #[cfg(target_os = "macos")]
 pub use imp::{
-    assign_kakaotalk_to_all_spaces, birthday_friends, block_channel_via_ax, delete_via_ax,
-    diagnose, edit_via_ax, export_via_ax, friend_via_ax, launch_kakaotalk_in_background,
-    leave_chat_via_ax, login_via_ax, mark_read_via_ax, open_friend_chat_via_ax,
-    other_space_lookup_available, react_via_ax, read_via_ax, rename_chat_via_ax, reply_via_ax,
-    scrape_chat_list, search_friends, send_attachment_via_ax, send_via_ax_classified, BubbleAction,
-    ChatListRow,
+    assign_kakaotalk_to_all_spaces, birthday_friends, block_channel_via_ax, capture_ax_evidence,
+    delete_via_ax, diagnose, edit_via_ax, export_via_ax, friend_via_ax,
+    launch_kakaotalk_in_background, leave_chat_via_ax, login_via_ax, mark_read_via_ax,
+    open_friend_chat_via_ax, other_space_lookup_available, react_via_ax, read_via_ax,
+    rename_chat_via_ax, reply_via_ax, scrape_chat_list, search_friends, send_attachment_via_ax,
+    send_via_ax_classified, BubbleAction, ChatListRow,
 };
 
 #[cfg(not(target_os = "macos"))]
@@ -9703,6 +9778,17 @@ mod stub {
         }]
     }
 
+    pub fn capture_ax_evidence(_chat: Option<&str>) -> super::AxCaptureRaw {
+        super::AxCaptureRaw {
+            main_window: None,
+            chat_window: None,
+            limitations: vec![
+                "non_macos_platform: live macOS AX tree capture is only available on macOS"
+                    .to_string(),
+            ],
+        }
+    }
+
     pub fn read_via_ax(
         _chat_display_name: &str,
         _count: usize,
@@ -9734,12 +9820,12 @@ mod stub {
 
 #[cfg(not(target_os = "macos"))]
 pub use stub::{
-    assign_kakaotalk_to_all_spaces, birthday_friends, block_channel_via_ax, delete_via_ax,
-    diagnose, edit_via_ax, export_via_ax, friend_via_ax, launch_kakaotalk_in_background,
-    leave_chat_via_ax, login_via_ax, mark_read_via_ax, open_friend_chat_via_ax,
-    other_space_lookup_available, react_via_ax, read_via_ax, rename_chat_via_ax, reply_via_ax,
-    scrape_chat_list, search_friends, send_attachment_via_ax, send_via_ax_classified, BubbleAction,
-    ChatListRow,
+    assign_kakaotalk_to_all_spaces, birthday_friends, block_channel_via_ax, capture_ax_evidence,
+    delete_via_ax, diagnose, edit_via_ax, export_via_ax, friend_via_ax,
+    launch_kakaotalk_in_background, leave_chat_via_ax, login_via_ax, mark_read_via_ax,
+    open_friend_chat_via_ax, other_space_lookup_available, react_via_ax, read_via_ax,
+    rename_chat_via_ax, reply_via_ax, scrape_chat_list, search_friends, send_attachment_via_ax,
+    send_via_ax_classified, BubbleAction, ChatListRow,
 };
 
 /// Turn a classified outcome into the caller-facing result. `Uncertain` must
