@@ -8286,10 +8286,13 @@ end run
         let app = bounded_application(pid)?;
         let main_window = find_or_show_main_window(&app)?;
         let (search, row) = exact_chat_row(&main_window, chat_display_name)?;
-        let unread = snapshot(&row)
-            .ok()
-            .and_then(|node| chat_row(&node))
-            .map_or(0, |r| r.unread);
+        let before = snapshot(&row).ok().and_then(|node| chat_row(&node));
+        if let Some(warning) = ax_tree::unparsed_unread_warning(usize::from(
+            before.as_ref().is_some_and(|r| r.unread_unparsed),
+        )) {
+            eprintln!("{warning}");
+        }
+        let unread = before.map_or(0, |r| r.unread);
         if unread == 0 {
             drop(search);
             return Ok(0);
@@ -8300,7 +8303,7 @@ end run
             let now = snapshot(&row).ok().and_then(|node| chat_row(&node));
             if now
                 .as_ref()
-                .is_some_and(|r| r.unread == 0 && r.name == chat_display_name)
+                .is_some_and(|r| r.unread == 0 && !r.unread_unparsed && r.name == chat_display_name)
             {
                 drop(search);
                 return Ok(u32::try_from(unread).unwrap_or(0));
@@ -8764,6 +8767,8 @@ end run
         // timestamp); keep it available for future use.
         #[allow(dead_code)]
         pub timestamp: String,
+        /// The badge was not understood, so `unread` may be wrong.
+        pub unread_unparsed: bool,
     }
 
     /// Scrape every visible/loaded chat-list row from KakaoTalk's main window.
@@ -8796,6 +8801,7 @@ end run
             members: data.members,
             preview: data.preview,
             timestamp: data.timestamp,
+            unread_unparsed: data.unread_unparsed,
         })
     }
 
@@ -8804,8 +8810,13 @@ end run
         let Ok(node) = snapshot(row) else {
             return "(row could not be read)".to_string();
         };
+        // 26.11 says it in the time label ("어제, 핀 설정됨").
         let pinned = node.any(&|n: &AxNode| {
-            n.role == "AXImage" && n.description.as_deref().is_some_and(|d| d.contains("pin"))
+            (n.role == "AXImage" && n.description.as_deref().is_some_and(|d| d.contains("pin")))
+                || (n.role == "AXStaticText"
+                    && n.value
+                        .as_deref()
+                        .is_some_and(|v| v.contains(", 핀 설정됨")))
         });
         let facts = chat_row(&node).map_or_else(Vec::new, |row| {
             let mut facts = vec![row.timestamp, crate::util::truncate(&row.preview, 40)];
@@ -9810,6 +9821,7 @@ mod stub {
         pub members: Option<u32>,
         pub preview: String,
         pub timestamp: String,
+        pub unread_unparsed: bool,
     }
 
     pub fn scrape_chat_list() -> Result<Vec<ChatListRow>> {

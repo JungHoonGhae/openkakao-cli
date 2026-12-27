@@ -114,6 +114,7 @@ pub fn cmd_ax_watch(options: AxWatchOptions) -> Result<()> {
     rt.block_on(async {
         let mut baseline: HashMap<String, i32> = HashMap::new();
         let mut first = true;
+        let mut warned = false;
         eprintln!(
             "[ax-watch] polling KakaoTalk chat list every {}s (Ctrl-C to stop)",
             options.interval_secs
@@ -121,6 +122,13 @@ pub fn cmd_ax_watch(options: AxWatchOptions) -> Result<()> {
         loop {
             match ax_send::scrape_chat_list() {
                 Ok(rows) => {
+                    let unparsed = rows.iter().filter(|row| row.unread_unparsed).count();
+                    if let Some(warning) = openkakao_cli::ax_tree::unparsed_unread_warning(unparsed)
+                        .filter(|_| !warned)
+                    {
+                        eprintln!("[ax-watch] {warning}");
+                        warned = true;
+                    }
                     for row in &rows {
                         let prev = baseline.get(&row.name).copied();
                         if should_emit(prev, row.unread, first) {

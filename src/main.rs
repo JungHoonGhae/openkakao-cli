@@ -1868,7 +1868,12 @@ fn run(cli: Cli) -> Result<()> {
             })?
         }
         Commands::AxChats { unread } => {
-            let rows: Vec<_> = ax_send::scrape_chat_list()?
+            let rows = ax_send::scrape_chat_list()?;
+            let unparsed = rows.iter().filter(|row| row.unread_unparsed).count();
+            if let Some(warning) = openkakao_cli::ax_tree::unparsed_unread_warning(unparsed) {
+                eprintln!("{warning}");
+            }
+            let rows: Vec<_> = rows
                 .into_iter()
                 .filter(|row| !unread || row.unread > 0)
                 .collect();
