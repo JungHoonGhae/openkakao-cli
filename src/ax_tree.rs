@@ -240,6 +240,9 @@ pub struct ChatListRowData {
     pub members: Option<u32>,
     pub preview: String,
     pub timestamp: String,
+    /// The badge's place holds something that is neither a count nor a known
+    /// label, so `unread` may be wrong.
+    pub unread_unparsed: bool,
 }
 
 /// Lightweight observation of a rendered message row for delivery verification.
@@ -705,6 +708,42 @@ pub fn chat_name_in_list(label: &str) -> &str {
         .unwrap_or(label)
 }
 
+/// A whole count: "5", and (assumed, not seen) "1,234" and a capped "999+".
+fn count_of(value: &str) -> Option<i32> {
+    let digits = value.trim();
+    let digits = digits.strip_suffix('+').unwrap_or(digits).replace(',', "");
+    (!digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()))
+        .then(|| digits.parse().ok())
+        .flatten()
+}
+
+/// KakaoTalk 26.11's unread badge label, "안읽음 5".
+fn unread_label(value: &str) -> Option<i32> {
+    value.trim().strip_prefix("안읽음").and_then(count_of)
+}
+
+/// KakaoTalk 26.11's member count label, "5명".
+fn members_label(value: &str) -> Option<u32> {
+    let count = value.trim().strip_suffix('명').and_then(count_of)?;
+    u32::try_from(count).ok()
+}
+
+/// KakaoTalk 26.11's badge for news in a chat, a dot that carries no count.
+const NEWS_BADGE_LABEL: &str = "새 소식 배지";
+
+/// The time of a chat-list row without the states KakaoTalk 26.11 appends
+/// ("어제, 핀 설정됨, 알림 끄기"). A part with a digit belongs to the date.
+fn time_without_states(label: &str) -> &str {
+    let mut time = label;
+    while let Some((head, state)) = time.rsplit_once(", ") {
+        if head.is_empty() || state.chars().any(|c| c.is_ascii_digit()) {
+            break;
+        }
+        time = head;
+    }
+    time
+}
+
 /// Parse one chat-list `AXRow` into name, unread count, member count, time,
 /// and last-message preview.
 pub fn chat_row(row: &AxTreeNode) -> Option<ChatListRowData> {
@@ -712,25 +751,33 @@ pub fn chat_row(row: &AxTreeNode) -> Option<ChatListRowData> {
     row.find_all("AXStaticText", &mut static_texts);
     let name_node = static_texts.first()?;
     let name = chat_name_in_list(name_node.value.as_deref()?).to_string();
-    let on_name_line = |t: &AxTreeNode| match (t.frame, name_node.frame) {
-        (Some(tf), Some(nf)) => (tf.y - nf.y).abs() <= 4.0,
-        _ => false,
-    };
+    let below_name = |t: &AxTreeNode| Some(t.frame?.y - name_node.frame?.y);
     let mut unread = 0;
+    let mut unread_unparsed = false;
     let mut members = None;
     let mut timestamp = String::new();
     for t in static_texts.iter().skip(1) {
         let Some(v) = t.value.as_deref() else {
             continue;
         };
-        if let Ok(n) = v.trim().parse::<i32>() {
-            if on_name_line(t) {
+        if let Some(n) = unread_label(v) {
+            unread = n;
+        } else if let Some(n) = members_label(v) {
+            members = members.or(Some(n));
+        } else if let Some(n) = count_of(v) {
+            // Up to 26.8 both counts are bare: the member count sits on the
+            // name's line, the badge about 20 px below it.
+            if below_name(t).is_some_and(|dy| dy.abs() <= 4.0) {
                 members = members.or(u32::try_from(n).ok());
             } else if unread == 0 {
                 unread = n;
             }
+        } else if below_name(t).is_some_and(|dy| dy > 12.0) {
+            // The badge's place: 20 to 27 px below the name, while the time
+            // is at most 6 px below it (measured on 26.11).
+            unread_unparsed |= !v.trim().is_empty() && v.trim() != NEWS_BADGE_LABEL;
         } else if timestamp.is_empty() {
-            timestamp = v.to_string();
+            timestamp = time_without_states(v).to_string();
         }
     }
     let preview = row
@@ -743,6 +790,17 @@ pub fn chat_row(row: &AxTreeNode) -> Option<ChatListRowData> {
         members,
         preview,
         timestamp,
+        unread_unparsed,
+    })
+}
+
+/// The warning for chat-list rows whose unread badge could not be read, by
+/// count only. `None` when every badge was understood.
+pub fn unparsed_unread_warning(unparsed_rows: usize) -> Option<String> {
+    (unparsed_rows > 0).then(|| {
+        format!(
+            "Warning: could not read the unread badge of {unparsed_rows} chat-list row(s); their unread count may be wrong (KakaoTalk may have changed its chat list)"
+        )
     })
 }
 

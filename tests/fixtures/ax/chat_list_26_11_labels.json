@@ -1,0 +1,365 @@
+{
+  "title": "카카오톡",
+  "identifier": "Main Window",
+  "root": {
+    "id": 1,
+    "role": "AXWindow",
+    "identifier": "Main Window",
+    "title": "카카오톡",
+    "children": [
+      {
+        "id": 2,
+        "role": "AXTable",
+        "children": [
+          {
+            "id": 16,
+            "role": "AXRow",
+            "children": [
+              {
+                "id": 15,
+                "role": "AXCell",
+                "children": [
+                  {
+                    "id": 11,
+                    "role": "AXStaticText",
+                    "value": "Room-Pinned",
+                    "frame": {
+                      "x": 133.0,
+                      "y": 100.0,
+                      "width": 90.0,
+                      "height": 18.0
+                    }
+                  },
+                  {
+                    "id": 12,
+                    "role": "AXStaticText",
+                    "value": "어제, 핀 설정됨",
+                    "frame": {
+                      "x": 310.0,
+                      "y": 106.0,
+                      "width": 60.0,
+                      "height": 16.0
+                    }
+                  },
+                  {
+                    "id": 13,
+                    "role": "AXStaticText",
+                    "value": "안읽음 3",
+                    "frame": {
+                      "x": 346.0,
+                      "y": 127.0,
+                      "width": 24.0,
+                      "height": 18.0
+                    }
+                  },
+                  {
+                    "id": 14,
+                    "role": "AXTextArea",
+                    "value": "Synthetic preview",
+                    "frame": {
+                      "x": 133.0,
+                      "y": 120.0,
+                      "width": 200.0,
+                      "height": 32.0
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": 22,
+            "role": "AXRow",
+            "children": [
+              {
+                "id": 21,
+                "role": "AXCell",
+                "children": [
+                  {
+                    "id": 17,
+                    "role": "AXStaticText",
+                    "value": "Room-Team",
+                    "frame": {
+                      "x": 133.0,
+                      "y": 170.0,
+                      "width": 90.0,
+                      "height": 18.0
+                    }
+                  },
+                  {
+                    "id": 18,
+                    "role": "AXStaticText",
+                    "value": "5명",
+                    "frame": {
+                      "x": 226.0,
+                      "y": 170.0,
+                      "width": 30.0,
+                      "height": 18.0
+                    }
+                  },
+                  {
+                    "id": 19,
+                    "role": "AXStaticText",
+                    "value": "9월 9일, 핀 설정됨, 알림 끄기",
+                    "frame": {
+                      "x": 310.0,
+                      "y": 169.0,
+                      "width": 60.0,
+                      "height": 16.0
+                    }
+                  },
+                  {
+                    "id": 20,
+                    "role": "AXTextArea",
+                    "value": "Synthetic preview",
+                    "frame": {
+                      "x": 133.0,
+                      "y": 190.0,
+                      "width": 200.0,
+                      "height": 32.0
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": 29,
+            "role": "AXRow",
+            "children": [
+              {
+                "id": 28,
+                "role": "AXCell",
+                "children": [
+                  {
+                    "id": 23,
+                    "role": "AXStaticText",
+                    "value": "Room-Large",
+                    "frame": {
+                      "x": 133.0,
+                      "y": 240.0,
+                      "width": 90.0,
+                      "height": 18.0
+                    }
+                  },
+                  {
+                    "id": 24,
+                    "role": "AXStaticText",
+                    "value": "1,234명",
+                    "frame": {
+                      "x": 226.0,
+                      "y": 240.0,
+                      "width": 30.0,
+                      "height": 18.0
+                    }
+                  },
+                  {
+                    "id": 25,
+                    "role": "AXStaticText",
+                    "value": "2026. 9. 9.",
+                    "frame": {
+                      "x": 310.0,
+                      "y": 246.0,
+                      "width": 60.0,
+                      "height": 16.0
+                    }
+                  },
+                  {
+                    "id": 26,
+                    "role": "AXStaticText",
+                    "value": "안읽음 1,234",
+                    "frame": {
+                      "x": 346.0,
+                      "y": 267.0,
+                      "width": 24.0,
+                      "height": 18.0
+                    }
+                  },
+                  {
+                    "id": 27,
+                    "role": "AXTextArea",
+                    "value": "Synthetic preview",
+                    "frame": {
+                      "x": 133.0,
+                      "y": 260.0,
+                      "width": 200.0,
+                      "height": 32.0
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": 35,
+            "role": "AXRow",
+            "children": [
+              {
+                "id": 34,
+                "role": "AXCell",
+                "children": [
+                  {
+                    "id": 30,
+                    "role": "AXStaticText",
+                    "value": "Room-Capped",
+                    "frame": {
+                      "x": 133.0,
+                      "y": 310.0,
+                      "width": 90.0,
+                      "height": 18.0
+                    }
+                  },
+                  {
+                    "id": 31,
+                    "role": "AXStaticText",
+                    "value": "오후 3:14",
+                    "frame": {
+                      "x": 310.0,
+                      "y": 316.0,
+                      "width": 60.0,
+                      "height": 16.0
+                    }
+                  },
+                  {
+                    "id": 32,
+                    "role": "AXStaticText",
+                    "value": "안읽음 999+",
+                    "frame": {
+                      "x": 346.0,
+                      "y": 337.0,
+                      "width": 24.0,
+                      "height": 18.0
+                    }
+                  },
+                  {
+                    "id": 33,
+                    "role": "AXTextArea",
+                    "value": "Synthetic preview",
+                    "frame": {
+                      "x": 133.0,
+                      "y": 330.0,
+                      "width": 200.0,
+                      "height": 32.0
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": 41,
+            "role": "AXRow",
+            "children": [
+              {
+                "id": 40,
+                "role": "AXCell",
+                "children": [
+                  {
+                    "id": 36,
+                    "role": "AXStaticText",
+                    "value": "Room-News",
+                    "frame": {
+                      "x": 133.0,
+                      "y": 380.0,
+                      "width": 90.0,
+                      "height": 18.0
+                    }
+                  },
+                  {
+                    "id": 37,
+                    "role": "AXStaticText",
+                    "value": "",
+                    "frame": {
+                      "x": 310.0,
+                      "y": 379.0,
+                      "width": 60.0,
+                      "height": 16.0
+                    }
+                  },
+                  {
+                    "id": 38,
+                    "role": "AXStaticText",
+                    "value": "새 소식 배지",
+                    "frame": {
+                      "x": 346.0,
+                      "y": 407.0,
+                      "width": 24.0,
+                      "height": 18.0
+                    }
+                  },
+                  {
+                    "id": 39,
+                    "role": "AXTextArea",
+                    "value": "Synthetic preview",
+                    "frame": {
+                      "x": 133.0,
+                      "y": 400.0,
+                      "width": 200.0,
+                      "height": 32.0
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": 47,
+            "role": "AXRow",
+            "children": [
+              {
+                "id": 46,
+                "role": "AXCell",
+                "children": [
+                  {
+                    "id": 42,
+                    "role": "AXStaticText",
+                    "value": "Room-Unknown",
+                    "frame": {
+                      "x": 133.0,
+                      "y": 450.0,
+                      "width": 90.0,
+                      "height": 18.0
+                    }
+                  },
+                  {
+                    "id": 43,
+                    "role": "AXStaticText",
+                    "value": "어제",
+                    "frame": {
+                      "x": 310.0,
+                      "y": 456.0,
+                      "width": 60.0,
+                      "height": 16.0
+                    }
+                  },
+                  {
+                    "id": 44,
+                    "role": "AXStaticText",
+                    "value": "미확인 배지",
+                    "frame": {
+                      "x": 346.0,
+                      "y": 477.0,
+                      "width": 24.0,
+                      "height": 18.0
+                    }
+                  },
+                  {
+                    "id": 45,
+                    "role": "AXTextArea",
+                    "value": "Synthetic preview",
+                    "frame": {
+                      "x": 133.0,
+                      "y": 470.0,
+                      "width": 200.0,
+                      "height": 32.0
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

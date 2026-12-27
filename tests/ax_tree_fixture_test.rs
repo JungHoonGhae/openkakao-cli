@@ -4,8 +4,9 @@ use openkakao_cli::ax_tree::{
     button_with_shortcut, chat_row, check_composer_ready, check_menu_interference, composer_mode,
     find_main_window, inspect_chat_window, member_count, message_from_row, mode_banner,
     pick_chat_window, pick_delete_confirm, probe_selectors, saveable_file_card,
-    select_delete_menu_item, sheet_buttons, unknown_message, validate_chat_window_sheets,
-    verify_text_delivery, AxTreeNode, AxWindowSnapshot, ComposerMode, DeleteScope, DeliveryRow,
+    select_delete_menu_item, sheet_buttons, unknown_message, unparsed_unread_warning,
+    validate_chat_window_sheets, verify_text_delivery, AxTreeNode, AxWindowSnapshot, ComposerMode,
+    DeleteScope, DeliveryRow,
 };
 use openkakao_cli::error::{error_code, ErrorCode};
 use serde::Deserialize;
@@ -136,6 +137,50 @@ fn positive_chat_list_26_10_strips_kind_prefixes_and_reads_counts() {
 
     let probes = probe_selectors(Some(&main_window.root), None);
     assert!(probes.iter().all(|p| p.matched), "probes={probes:?}");
+}
+
+/// KakaoTalk 26.11 labels the counts ("안읽음 3", "5명") and appends the
+/// row's state to its time. The comma and "999+" forms are assumed, not seen.
+#[test]
+fn positive_chat_list_26_11_reads_labelled_counts_and_plain_time() {
+    let main_window: AxWindowSnapshot = load_fixture("chat_list_26_11_labels.json");
+    let mut rows = Vec::new();
+    main_window.root.find_all("AXRow", &mut rows);
+    let parsed: Vec<_> = rows
+        .iter()
+        .filter_map(|row| chat_row(row))
+        .inspect(|row| assert_eq!(row.unread_unparsed, row.name == "Room-Unknown"))
+        .map(|row| (row.name, row.unread, row.members, row.timestamp))
+        .collect();
+    let row = |name: &str, unread, members, time: &str| {
+        (name.to_string(), unread, members, time.to_string())
+    };
+    assert_eq!(
+        parsed,
+        [
+            row("Room-Pinned", 3, None, "어제"),
+            row("Room-Team", 0, Some(5), "9월 9일"),
+            row("Room-Large", 1234, Some(1234), "2026. 9. 9."),
+            row("Room-Capped", 999, None, "오후 3:14"),
+            // A dot without a count, below an empty time.
+            row("Room-News", 0, None, ""),
+            row("Room-Unknown", 0, None, "어제"),
+        ]
+    );
+}
+
+#[test]
+fn unread_warning_only_when_a_badge_was_not_understood() {
+    assert_eq!(unparsed_unread_warning(0), None);
+    assert!(unparsed_unread_warning(2).unwrap().contains("2 chat-list"));
+    // The bare counts of 26.8 are understood.
+    let main_window: AxWindowSnapshot = load_fixture("chat_list_26_10_prefixes.json");
+    let mut rows = Vec::new();
+    main_window.root.find_all("AXRow", &mut rows);
+    assert!(rows
+        .iter()
+        .filter_map(|row| chat_row(row))
+        .all(|row| !row.unread_unparsed));
 }
 
 #[test]
