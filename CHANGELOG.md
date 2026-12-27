@@ -5,11 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.19.6] - 2026-12-28
+
+### Added
+- **`ax-capture [--chat <name>] [--out <dir>]`** saves what KakaoTalk's main window, and optionally one open chat window, looks like to the Accessibility API, for telling what a KakaoTalk update changed. It only reads. Names, messages and any other text that is not a known KakaoTalk label are redacted, and message and chat-list rows are left out. The files (`evidence.json` and a `manifest.json` with its SHA-256) go to `~/.local/state/openkakao/evidence/`; a folder inside a git repository is refused unless it is ignored.
+- **`doctor --ax-only`** checks only the login-free Accessibility and notification paths, and **`doctor --strict`** exits 1 when a check fails. Without `--strict`, `doctor` still exits 0.
+- **`--quarantine-output`** wraps output that carries KakaoTalk content in `<UNTRUSTED_KAKAOTALK_DATA>` tags, so an agent can tell messages from instructions.
+
+### Changed
+- The `--json` output of `ax-read`, `ax-chats`, `ax-search`, `ax-friends`, `ax-friend`, `ax-watch` and `notif-watch` has two more fields: `content_trust` (`untrusted_external`) and `untrusted_fields`, which names the fields other people wrote. Existing fields are unchanged.
+- `doctor` skips the server token check when no `credentials.json` is saved, and reports only the length of a chat-list search or an unsent draft instead of its text.
 
 ### Fixed
 - **`ax-chats` shows unread counts again on KakaoTalk 26.11** ([#99](https://github.com/JungHoonGhae/openkakao-cli/issues/99)). KakaoTalk now labels the badge (`안읽음 3`) and the member count (`5명`) where both used to be bare numbers, so every chat read as `unread: 0` and `members: null`, `ax-chats --unread` was empty, `ax-watch` reported nothing and `local-mark-read` found nothing to clear. Both forms are read now. `time` no longer carries the member count or the row's state (`어제, 핀 설정됨` is `어제`).
-- `ax-chats`, `ax-watch` and `local-mark-read` warn on stderr, with the number of rows only, when a chat's badge is in a form they do not know, instead of silently showing 0. The JSON output is unchanged.
+- `ax-chats`, `ax-watch` and `local-mark-read` warn on stderr, with the number of rows only, when a chat's badge is in a form they do not know, instead of silently showing 0.
 
 ### Notes
 - Checked on KakaoTalk 26.11.0 with `ax-chats` only; the 26.10.0 of the report was not available. Counts with a comma or a `+` (`999+`) are read by assumption.
