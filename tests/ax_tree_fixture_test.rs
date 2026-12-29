@@ -169,6 +169,51 @@ fn positive_chat_list_26_11_reads_labelled_counts_and_plain_time() {
     );
 }
 
+/// KakaoTalk 26.11 appends other alerts to the badge ("안읽음 1, 멘션 알림",
+/// #102). Only the mention form was reported; the other tails are made up.
+#[test]
+fn unread_badge_count_is_read_before_any_tail() {
+    let parse = |badge: &str| {
+        let row: AxTreeNode = serde_json::from_value(serde_json::json!({
+            "id": 1,
+            "role": "AXRow",
+            "children": [
+                {"id": 2, "role": "AXStaticText", "value": "Room-Mention",
+                 "frame": {"x": 133.0, "y": 100.0, "width": 80.0, "height": 18.0}},
+                {"id": 3, "role": "AXStaticText", "value": "어제",
+                 "frame": {"x": 310.0, "y": 102.0, "width": 60.0, "height": 16.0}},
+                {"id": 4, "role": "AXStaticText", "value": badge,
+                 "frame": {"x": 346.0, "y": 123.0, "width": 24.0, "height": 18.0}},
+            ],
+        }))
+        .unwrap();
+        let row = chat_row(&row).unwrap();
+        assert_eq!(row.timestamp, "어제", "{badge}");
+        assert_eq!(row.members, None, "{badge}");
+        (badge.to_string(), row.unread, row.unread_unparsed)
+    };
+    let expected = [
+        ("안읽음 12", 12, false),
+        ("안읽음 1,234", 1234, false),
+        ("안읽음 1, 멘션 알림", 1, false),
+        ("안읽음 1,234, 멘션 알림", 1234, false),
+        ("안읽음 999+, 멘션 알림", 999, false),
+        ("안읽음 7, 모르는 상태", 7, false),
+        ("안읽음 7, 멘션 알림, 모르는 상태", 7, false),
+        // A digit in the tail is not part of the count.
+        ("안읽음 7, 2개 상태", 7, false),
+        // No count: 0, with the warning.
+        ("안읽음", 0, true),
+        ("안읽음, 멘션 알림", 0, true),
+        ("안읽음 멘션 알림", 0, true),
+        ("안읽음 상태, 7", 0, true),
+    ];
+    assert_eq!(
+        expected.map(|(badge, _, _)| parse(badge)),
+        expected.map(|(badge, unread, unparsed)| (badge.to_string(), unread, unparsed))
+    );
+}
+
 #[test]
 fn unread_warning_only_when_a_badge_was_not_understood() {
     assert_eq!(unparsed_unread_warning(0), None);

@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- **Chats with a mention alert count as unread again on KakaoTalk 26.11** ([#102](https://github.com/JungHoonGhae/openkakao-cli/issues/102)). KakaoTalk appends the alert to the unread badge (`안읽음 1, 멘션 알림`), which read as `unread: 0`, so `ax-chats --unread` left the chat out, `ax-watch` did not report it and `local-mark-read` found nothing to clear. The count is now read whatever text follows it after a comma.
+
 ## [1.19.6] - 2026-12-28
 
 ### Added
