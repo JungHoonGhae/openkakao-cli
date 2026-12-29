@@ -717,9 +717,17 @@ fn count_of(value: &str) -> Option<i32> {
         .flatten()
 }
 
-/// KakaoTalk 26.11's unread badge label, "안읽음 5".
+/// KakaoTalk 26.11's unread badge label, "안읽음 5", without the alerts it
+/// appends ("안읽음 5, 멘션 알림"). A comma right before a digit belongs to the
+/// count ("1,234"); any other comma ends it.
 fn unread_label(value: &str) -> Option<i32> {
-    value.trim().strip_prefix("안읽음").and_then(count_of)
+    let label = value.trim().strip_prefix("안읽음")?;
+    let end = label
+        .match_indices(',')
+        .map(|(at, _)| at)
+        .find(|at| !label[at + 1..].starts_with(|c: char| c.is_ascii_digit()))
+        .unwrap_or(label.len());
+    count_of(&label[..end])
 }
 
 /// KakaoTalk 26.11's member count label, "5명".
