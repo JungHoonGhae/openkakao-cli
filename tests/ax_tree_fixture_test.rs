@@ -170,6 +170,31 @@ fn positive_chat_list_26_11_reads_labelled_counts_and_plain_time() {
 }
 
 #[test]
+fn mention_badge_preserves_unread_count_and_warns_on_unknown_labels() {
+    for (badge, count, unparsed) in [
+        ("안읽음 1, 멘션 알림", 1, false),
+        ("안읽음 1,234, 멘션 알림", 1234, false),
+        ("안읽음 999+, 멘션 알림", 999, false),
+        ("안읽음 1, 다른 알림", 0, true),
+        ("안읽음 ?, 멘션 알림", 0, true),
+    ] {
+        let row: AxTreeNode = serde_json::from_value(serde_json::json!({
+            "id": 1, "role": "AXRow",
+            "children": [
+                {"id": 2, "role": "AXStaticText", "value": "Room-Mention",
+                 "frame": {"x": 133, "y": 100, "width": 90, "height": 18}},
+                {"id": 3, "role": "AXStaticText", "value": badge,
+                 "frame": {"x": 346, "y": 127, "width": 24, "height": 18}}
+            ]
+        }))
+        .unwrap();
+        let parsed = chat_row(&row).unwrap();
+        assert_eq!(parsed.unread, count, "{badge}");
+        assert_eq!(parsed.unread_unparsed, unparsed, "{badge}");
+    }
+}
+
+#[test]
 fn unread_warning_only_when_a_badge_was_not_understood() {
     assert_eq!(unparsed_unread_warning(0), None);
     assert!(unparsed_unread_warning(2).unwrap().contains("2 chat-list"));
