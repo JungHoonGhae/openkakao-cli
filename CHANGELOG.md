@@ -5,10 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.19.7] - 2026-12-30
 
 ### Fixed
-- **Chats with a mention alert count as unread again on KakaoTalk 26.11** ([#102](https://github.com/JungHoonGhae/openkakao-cli/issues/102)). KakaoTalk appends the alert to the unread badge (`안읽음 1, 멘션 알림`), which read as `unread: 0`, so `ax-chats --unread` left the chat out, `ax-watch` did not report it and `local-mark-read` found nothing to clear. The count is now read whatever text follows it after a comma.
+- **Chats with a mention alert count as unread again on KakaoTalk 26.11** ([#102](https://github.com/JungHoonGhae/openkakao-cli/issues/102)). KakaoTalk appends the alert to the unread badge (`안읽음 1, 멘션 알림`), which read as `unread: 0`, so `ax-chats --unread` left the chat out, `ax-watch` did not report it and `local-mark-read` found nothing to clear. The count is now read whatever text follows it after a comma. Thanks [@iyeaaa](https://github.com/iyeaaa) for the report and for the root-cause analysis and proposed fix in [#103](https://github.com/JungHoonGhae/openkakao-cli/pull/103).
+
+### Notes
+- Tested with synthetic chat-list rows only, not in a live KakaoTalk. Text other than the mention alert after the count is handled by assumption.
 
 ## [1.19.6] - 2026-12-28
 
