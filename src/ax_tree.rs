@@ -719,7 +719,9 @@ fn count_of(value: &str) -> Option<i32> {
 
 /// KakaoTalk 26.11's unread badge label, "안읽음 5".
 fn unread_label(value: &str) -> Option<i32> {
-    value.trim().strip_prefix("안읽음").and_then(count_of)
+    let count = value.trim().strip_prefix("안읽음")?;
+    // Strip only the known mention suffix, keeping thousands separators intact.
+    count_of(count.strip_suffix(", 멘션 알림").unwrap_or(count))
 }
 
 /// KakaoTalk 26.11's member count label, "5명".
