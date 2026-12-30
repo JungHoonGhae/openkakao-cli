@@ -21,6 +21,8 @@ pub fn quarantine_enabled() -> bool {
     QUARANTINE_OUTPUT.load(Ordering::Relaxed)
 }
 
+/// Only the Accessibility code prints debug output, so it is macOS-only too.
+#[cfg(target_os = "macos")]
 pub fn debug_enabled() -> bool {
     std::env::var("OPENKAKAO_CLI_DEBUG").is_ok() || std::env::var("OPENKAKAO_RS_DEBUG").is_ok()
 }
