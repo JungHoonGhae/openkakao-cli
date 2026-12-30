@@ -545,12 +545,12 @@ fn existing_send_settings_keep_working_without_no_signature_chats() {
         (
             "[send]\ndefault_prefix = false\n",
             format!("hello{WATERMARK}"),
-            "send_config",
+            "global_signature_off",
         ),
         (
             "[send]\nsignature = \"\"\nwatermark = false\n",
             "hello".to_string(),
-            "send_config",
+            "global_signature_off",
         ),
         (
             "[send]\nsignature = \"-- bot\"\nwatermark = false\n",
@@ -610,4 +610,29 @@ fn a_chat_id_send_says_no_signature_chats_cannot_apply() {
         .stderr(predicate::str::contains(note));
     send(&home, &["--no-prefix"]).stderr(predicate::str::contains(note).not());
     send(&home_with_config(""), &[]).stderr(predicate::str::contains(note).not());
+}
+
+#[test]
+fn an_empty_signature_turns_it_off_in_every_chat() {
+    // The watermark has its own switch, unless the chat is listed.
+    for (config, unlisted) in [
+        ("signature = \"\"\n", format!("hello{WATERMARK}")),
+        ("signature = \"\"\nwatermark = false\n", "hello".to_string()),
+    ] {
+        let home = home_with_config(&format!(
+            "[send]\n{config}no_signature_chats = [\"Example Room\"]\n"
+        ));
+        for args in [
+            ["local-send", "Other Room", "hello", "--dry-run"],
+            ["send", "123", "hello", "--dry-run"],
+        ] {
+            let sent = json_run(&home, &args);
+            assert_eq!(sent["message"], unlisted);
+            assert_eq!(sent["signature"], false);
+            assert_eq!(sent["signature_reason"], "global_signature_off");
+        }
+        let listed = json_run(&home, &["local-send", "Example Room", "hello", "--dry-run"]);
+        assert_eq!(listed["message"], "hello");
+        assert_eq!(listed["signature_reason"], "no_signature_chats");
+    }
 }

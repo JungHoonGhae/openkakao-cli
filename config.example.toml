@@ -12,6 +12,12 @@
 # Include bot prefix in outgoing messages (default: true)
 # default_prefix = true
 
+# The signature line under outgoing messages; "" turns it off in every chat.
+# signature = ""
+
+# The invisible watermark that marks tool-sent messages (default: true).
+# watermark = true
+
 # Chats (exact display names) whose messages go out exactly as given, as with
 # --no-prefix: no signature line and no invisible watermark. Applies to
 # local-send, local-reply and safe-send propose.

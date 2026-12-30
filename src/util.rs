@@ -52,8 +52,8 @@ pub struct Outgoing {
     pub text: String,
     pub signature: bool,
     pub watermark: bool,
-    /// `no_prefix_flag`, `no_signature_chats`, `send_config` (no signature
-    /// because of `[send] signature`/`default_prefix`) or `default`.
+    /// `no_prefix_flag`, `no_signature_chats`, `global_signature_off`
+    /// (`[send] signature = ""` or `default_prefix = false`) or `default`.
     pub reason: &'static str,
 }
 
@@ -75,7 +75,7 @@ impl Outgoing {
             reason: match (no_prefix, listed, signature) {
                 (true, ..) => "no_prefix_flag",
                 (_, true, _) => "no_signature_chats",
-                (.., None) => "send_config",
+                (.., None) => "global_signature_off",
                 _ => "default",
             },
         }
