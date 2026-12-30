@@ -112,7 +112,7 @@ openkakao-cli local-send "가족" "회의 끝나고 전화할게"
 이 Mac에 openkakao-cli를 설치하고 카카오톡 일을 도와줘.
 
 1. https://github.com/JungHoonGhae/openkakao-cli 의 README와 install.sh를 읽고 설치해.
-2. `openkakao-cli doctor --ax-only`로 점검하고, 내가 직접 켜야 할 권한이 있으면 알려 줘.
+2. `openkakao-cli doctor`로 점검하고, 내가 직접 켜야 할 권한이 있으면 알려 줘.
 3. 메시지를 보내도 되는 방 이름을 나에게 물어봐. 내가 말한 방만
    `openkakao-cli init --yes --allow-chat "방 이름" --skill claude`로 등록해.
    네가 Codex면 `--skill codex`를 써.

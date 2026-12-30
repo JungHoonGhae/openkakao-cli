@@ -112,7 +112,7 @@ Paste this to your agent.
 Install openkakao-cli on this Mac and help me with KakaoTalk.
 
 1. Read the README and install.sh at https://github.com/JungHoonGhae/openkakao-cli and install it.
-2. Run `openkakao-cli doctor --ax-only` and tell me about any permission I have to turn on myself.
+2. Run `openkakao-cli doctor` and tell me about any permission I have to turn on myself.
 3. Ask me which chats you may send to. Register only those with
    `openkakao-cli init --yes --allow-chat "chat name" --skill claude`.
    If you are Codex, use `--skill codex`.
