@@ -136,6 +136,7 @@ Decide retries by `disposition`: `not_delivered`/`safe` means nothing happened; 
 | `accessibility_not_granted` | the process has no AX permission | a human adds it in System Settings → Privacy & Security → Accessibility (over SSH: `/usr/libexec/sshd-keygen-wrapper`) |
 | `kakaotalk_signed_out`, `kakaotalk_not_running` | sign in / start KakaoTalk on that Mac | `ax-login`; never sign in on a second Mac just to send |
 | `main_window_not_visible` | main window closed, minimized, or on another Space where no Accessibility client has seen it | see Spaces below |
+| `chat_list_timeout` | `ax-chats`: KakaoTalk answered too slowly to read the whole chat list; no partial list is returned | re-run once; if it repeats, ask the user to show KakaoTalk's main window on the desktop in view |
 | `chat_window_on_other_space` | a file, photo or export was asked of a chat window on another desktop, where KakaoTalk's file panel takes no choice | nothing was sent; ask the user to show that chat on the desktop in view, or close it and re-run with `--open-if-needed` (the chat then opens on the desktop in view) |
 | `chat_window_not_open` | no open window with that exact title | re-run with `--open-if-needed`, or ask the user to open the chat |
 | `chat_not_found`, `chat_ambiguous` | name mismatch or duplicate names | a name that differs only in spacing or case is listed with its last message; confirm it with the user, then use that exact name. `--pick N` for duplicates |

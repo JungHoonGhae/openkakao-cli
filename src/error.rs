@@ -15,6 +15,7 @@ pub enum ErrorCode {
     MainWindowMinimized,
     NotOnAllSpaces,
     ChatListUnavailable,
+    ChatListTimeout,
     ChatWindowNotOpen,
     ChatWindowOnOtherSpace,
     ChatNotFound,
@@ -52,6 +53,7 @@ impl ErrorCode {
             Self::MainWindowMinimized => "main_window_minimized",
             Self::NotOnAllSpaces => "kakaotalk_not_on_all_spaces",
             Self::ChatListUnavailable => "chat_list_unavailable",
+            Self::ChatListTimeout => "chat_list_timeout",
             Self::ChatWindowNotOpen => "chat_window_not_open",
             Self::ChatWindowOnOtherSpace => "chat_window_on_other_space",
             Self::ChatNotFound => "chat_not_found",
@@ -114,6 +116,13 @@ impl ErrorCode {
             }
             Self::ChatListUnavailable => {
                 "Switch KakaoTalk's main window to the Chats tab and re-run `openkakao-cli doctor`."
+            }
+            Self::ChatListTimeout => {
+                "Nothing was changed and no partial list was returned. Re-run once; if it happens \
+                 again, show KakaoTalk's main window on the desktop you are viewing and re-run. \
+                 For one chat, `openkakao-cli ax-read \"<exact chat name>\"` does not read the \
+                 list while that chat's window is open. OPENKAKAO_CLI_DEBUG=1 prints how many \
+                 rows and reads it took."
             }
             Self::ChatWindowNotOpen => {
                 "Open the chat window in KakaoTalk once and keep it open: open windows are read and \

@@ -3,10 +3,10 @@ use std::path::Path;
 use openkakao_cli::ax_tree::{
     button_with_shortcut, chat_row, check_composer_ready, check_menu_interference, composer_mode,
     find_main_window, inspect_chat_window, member_count, message_from_row, mode_banner,
-    pick_chat_window, pick_delete_confirm, probe_selectors, saveable_file_card,
+    pick_chat_window, pick_delete_confirm, probe_selectors, read_chat_list, saveable_file_card,
     select_delete_menu_item, sheet_buttons, unknown_message, unparsed_unread_warning,
-    validate_chat_window_sheets, verify_text_delivery, AxTreeNode, AxWindowSnapshot, ComposerMode,
-    DeleteScope, DeliveryRow,
+    validate_chat_window_sheets, verify_text_delivery, AxTreeNode, AxWindowSnapshot, ChatListNode,
+    ChatListReadError, ChatListRowData, ChatListSource, ComposerMode, DeleteScope, DeliveryRow,
 };
 use openkakao_cli::error::{error_code, ErrorCode};
 use serde::Deserialize;
@@ -409,4 +409,219 @@ fn negative_user_active_menu_rejects_interference_and_allows_resting_cursor() {
             res.unwrap_or_else(|e| panic!("{} must pass: {e:#}", case.name));
         }
     }
+}
+
+/// A chat list held in memory that counts what a reader asks of it.
+#[derive(Default)]
+struct CountingList {
+    reads: usize,
+    attributes: usize,
+    /// Stop answering after this many reads: out of time, or a call timeout.
+    out_of_time_after: Option<usize>,
+    no_answer_at: Option<usize>,
+}
+
+impl<'a> CountingList {
+    /// The reader `ax-chats` used through 1.20.0: every node of the window,
+    /// eleven attributes each, then the rows picked out of that.
+    fn read_whole_window(&mut self, node: &'a AxTreeNode) {
+        self.read_window(node, true);
+    }
+
+    /// The window without its lists' rows, as `ax-chats` finds the table now.
+    fn read_window_frame(&mut self, node: &'a AxTreeNode) {
+        self.read_window(node, false);
+    }
+
+    fn read_window(&mut self, node: &'a AxTreeNode, rows: bool) {
+        self.reads += 1;
+        self.attributes += 11;
+        if rows || node.role != "AXTable" {
+            for child in &node.children {
+                self.read_window(child, rows);
+            }
+        }
+    }
+}
+
+struct Counted<'a, 'b>(&'b mut CountingList, std::marker::PhantomData<&'a ()>);
+
+impl<'a> ChatListSource for Counted<'a, '_> {
+    type Element = &'a AxTreeNode;
+
+    fn read(
+        &mut self,
+        element: &&'a AxTreeNode,
+        attributes: &[&str],
+    ) -> Result<ChatListNode<&'a AxTreeNode>, ChatListReadError> {
+        self.0.reads += 1;
+        self.0.attributes += attributes.len();
+        if self.0.no_answer_at == Some(self.0.reads) {
+            return Err(ChatListReadError::NoAnswer);
+        }
+        let asked = |name: &str| attributes.contains(&name);
+        let rows_only = asked("AXRows");
+        Ok(ChatListNode {
+            role: if asked("AXRole") {
+                element.role.clone()
+            } else {
+                String::new()
+            },
+            value: element.value.clone().filter(|_| asked("AXValue")),
+            y: element.frame.map(|f| f.y).filter(|_| asked("AXPosition")),
+            children: element
+                .children
+                .iter()
+                .filter(|child| asked("AXChildren") || (rows_only && child.role == "AXRow"))
+                .collect(),
+        })
+    }
+
+    fn out_of_time(&self) -> bool {
+        self.0
+            .out_of_time_after
+            .is_some_and(|limit| self.0.reads >= limit)
+    }
+}
+
+fn read_counted(
+    window: &AxTreeNode,
+    counts: &mut CountingList,
+) -> anyhow::Result<Vec<ChatListRowData>> {
+    let table = window.find_first("AXTable").unwrap();
+    read_chat_list(&mut Counted(counts, std::marker::PhantomData), &table)
+}
+
+/// What the whole-window reader returned.
+fn rows_of_whole_window(window: &AxTreeNode) -> Vec<ChatListRowData> {
+    let mut rows = Vec::new();
+    window
+        .find_first("AXTable")
+        .unwrap()
+        .find_all("AXRow", &mut rows);
+    rows.into_iter().filter_map(chat_row).collect()
+}
+
+/// The 26.11 fixture's rows repeated to `rows` rows.
+fn long_chat_list(rows: usize) -> AxTreeNode {
+    let mut window = load_fixture::<AxWindowSnapshot>("chat_list_26_11_labels.json").root;
+    let table = window
+        .children
+        .iter_mut()
+        .find(|child| child.role == "AXTable")
+        .unwrap();
+    let pattern = std::mem::take(&mut table.children);
+    table.children = pattern.into_iter().cycle().take(rows).collect();
+    for (index, row) in table.children.iter_mut().enumerate() {
+        row.children[0].children[0].value = Some(format!("Room-{index}"));
+    }
+    window
+}
+
+#[test]
+fn the_chat_list_reader_returns_what_the_whole_window_reader_did() {
+    for fixture in [
+        "chat_list_26_10_prefixes.json",
+        "chat_list_26_11_labels.json",
+    ] {
+        let window: AxWindowSnapshot = load_fixture(fixture);
+        assert_eq!(
+            read_counted(&window.root, &mut CountingList::default()).unwrap(),
+            rows_of_whole_window(&window.root),
+            "{fixture}"
+        );
+    }
+    let window = long_chat_list(600);
+    let read = read_counted(&window, &mut CountingList::default()).unwrap();
+    assert_eq!(read.len(), 600);
+    assert_eq!(read, rows_of_whole_window(&window));
+}
+
+/// Accessibility has no public read below an element's children, so a list of
+/// texts still takes one read per node (plus one for the table's rows); what
+/// falls is the work KakaoTalk does for each.
+#[test]
+fn a_long_chat_list_costs_a_third_of_the_attributes() {
+    let window = long_chat_list(600);
+    let mut before = CountingList::default();
+    before.read_whole_window(&window);
+    let mut after = CountingList::default();
+    after.read_window_frame(&window);
+    read_counted(&window, &mut after).unwrap();
+    println!(
+        "600 rows: {} reads / {} attributes before, {} / {} after",
+        before.reads, before.attributes, after.reads, after.attributes
+    );
+    assert_eq!(after.reads, before.reads + 1);
+    assert!(after.attributes * 3 < before.attributes);
+}
+
+/// The list's columns, the rest of the window and anything hanging below a
+/// text add no reads to the row walk.
+#[test]
+fn only_the_rows_are_read() {
+    let mut window = long_chat_list(60);
+    let mut lean = CountingList::default();
+    let expected = read_counted(&window, &mut lean).unwrap();
+
+    let extra = |role: &str, children: Vec<AxTreeNode>| AxTreeNode {
+        role: role.to_string(),
+        children,
+        ..Default::default()
+    };
+    window.children.push(extra(
+        "AXGroup",
+        vec![extra("AXButton", Vec::new()), extra("AXImage", Vec::new())],
+    ));
+    let table = window
+        .children
+        .iter_mut()
+        .find(|child| child.role == "AXTable")
+        .unwrap();
+    for row in &mut table.children {
+        row.children[0]
+            .children
+            .iter_mut()
+            .filter(|node| node.role == "AXTextArea")
+            .for_each(|text| text.children.push(extra("AXLink", Vec::new())));
+    }
+    table.children.push(extra("AXColumn", Vec::new()));
+
+    let mut crowded = CountingList::default();
+    assert_eq!(read_counted(&window, &mut crowded).unwrap(), expected);
+    assert_eq!(crowded.reads, lean.reads);
+}
+
+#[test]
+fn an_unfinished_chat_list_is_an_error_not_a_shorter_list() {
+    let window = long_chat_list(600);
+    let mut full = CountingList::default();
+    read_counted(&window, &mut full).unwrap();
+    for limit in [0, 1, 2, full.reads / 2, full.reads - 1] {
+        for mut counts in [
+            CountingList {
+                out_of_time_after: Some(limit),
+                ..Default::default()
+            },
+            CountingList {
+                no_answer_at: Some(limit + 1),
+                ..Default::default()
+            },
+        ] {
+            let error = read_counted(&window, &mut counts).unwrap_err();
+            assert_eq!(error_code(&error), Some(ErrorCode::ChatListTimeout));
+        }
+    }
+    let json = openkakao_cli::error::error_json(
+        &read_counted(
+            &window,
+            &mut CountingList {
+                out_of_time_after: Some(9),
+                ..Default::default()
+            },
+        )
+        .unwrap_err(),
+    );
+    assert_eq!(json["error"]["code"], "chat_list_timeout");
+    assert!(json["error"]["fix"].as_str().unwrap().contains("Re-run"));
 }

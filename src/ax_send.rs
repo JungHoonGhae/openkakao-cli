@@ -2257,7 +2257,7 @@ mod imp {
     use std::time::{Duration, Instant};
 
     use accessibility::{AXAttribute, AXUIElement, AXUIElementAttributes};
-    use accessibility_sys::kAXPressAction;
+    use accessibility_sys::{kAXErrorCannotComplete, kAXPressAction};
     use accessibility_sys::{
         kAXValueTypeCGPoint, kAXValueTypeCGSize, AXIsProcessTrusted,
         AXUIElementCopyElementAtPosition, AXUIElementCopyMultipleAttributeValues,
@@ -2890,6 +2890,15 @@ mod imp {
     /// attributes come back as error placeholders in the same call
     /// (`options = 0`), so they cost nothing extra and fail their downcast.
     fn copy_attributes(element: &AXUIElement, names: &[&str]) -> Option<CFArray<CFType>> {
+        try_copy_attributes(element, names).ok()
+    }
+
+    /// [`copy_attributes`], keeping the error that says whether the call timed
+    /// out.
+    fn try_copy_attributes(
+        element: &AXUIElement,
+        names: &[&str],
+    ) -> Result<CFArray<CFType>, accessibility_sys::AXError> {
         let names = CFArray::from_CFTypes(
             &names
                 .iter()
@@ -2905,8 +2914,32 @@ mod imp {
                 &mut values_ref,
             )
         };
-        (err == 0 && !values_ref.is_null())
-            .then(|| unsafe { CFArray::<CFType>::wrap_under_create_rule(values_ref) })
+        if err != 0 || values_ref.is_null() {
+            return Err(err);
+        }
+        Ok(unsafe { CFArray::<CFType>::wrap_under_create_rule(values_ref) })
+    }
+
+    fn is_array(values: &CFArray<CFType>, index: isize) -> bool {
+        values.get(index).is_some_and(|value| {
+            value
+                .downcast::<CFArray<*const std::ffi::c_void>>()
+                .is_some()
+        })
+    }
+
+    fn point_in(values: &CFArray<CFType>, index: isize) -> Option<CGPoint> {
+        let value = values.get(index)?;
+        let mut point = CGPoint::new(0.0, 0.0);
+        (value.type_of() == unsafe { AXValueGetTypeID() }
+            && unsafe {
+                AXValueGetValue(
+                    value.as_CFTypeRef() as AXValueRef,
+                    kAXValueTypeCGPoint,
+                    (&mut point as *mut CGPoint).cast(),
+                )
+            })
+        .then_some(point)
     }
 
     fn string_in(values: &CFArray<CFType>, index: isize) -> Option<String> {
@@ -3719,18 +3752,10 @@ function run(argv) {
     /// active; the Friends tab renders an `AXOutline` instead. Pressing the
     /// tab is an element-scoped AX action and does not raise KakaoTalk.
     ///
-    /// Returns the snapshot to use afterward (re-taken only if the tab was
-    /// pressed). `shallow` skips the table's rows, which is all `open_chat`
-    /// needs; `ax-watch` asks for the full tree.
-    fn ensure_chatrooms_tab(main_window: &AXUIElement, shallow: bool) -> Result<AxNode> {
-        let take = |window: &AXUIElement| {
-            if shallow {
-                snapshot_shallow(window)
-            } else {
-                snapshot(window)
-            }
-        };
-        let snap = take(main_window)?;
+    /// Returns the shallow snapshot to use afterward (re-taken only if the tab
+    /// was pressed); the table's rows are read separately.
+    fn ensure_chatrooms_tab(main_window: &AXUIElement) -> Result<AxNode> {
+        let snap = snapshot_shallow(main_window)?;
         if snap.find_first("AXTable").is_some() {
             return Ok(snap);
         }
@@ -3742,7 +3767,7 @@ function run(argv) {
         {
             let _ = tab.element.perform_action(&CFString::new(kAXPressAction));
             sleep(Duration::from_millis(400));
-            return take(main_window);
+            return snapshot_shallow(main_window);
         }
         Ok(snap)
     }
@@ -3991,7 +4016,7 @@ function run(argv) {
         // windows (`창 > 채팅` included), so it can always be handed back.
         focus.watch();
         let main_window = find_or_show_main_window(app)?;
-        let snap = ensure_chatrooms_tab(&main_window, true)?;
+        let snap = ensure_chatrooms_tab(&main_window)?;
         let table = snap.find_first("AXTable").ok_or_else(|| {
             coded(
                 ErrorCode::ChatListUnavailable,
@@ -8070,12 +8095,12 @@ end run
         main_window: &AXUIElement,
         chat_display_name: &str,
     ) -> Result<(ChatSearch, AXUIElement)> {
-        ensure_chatrooms_tab(main_window, true)?;
+        ensure_chatrooms_tab(main_window)?;
         // Right after another search closed, the list is still restoring and
         // a new search would read its rows (see restored_chat_list).
         let snap = match restored_chat_list(main_window) {
             Some(snap) => snap,
-            None => ensure_chatrooms_tab(main_window, true)?,
+            None => ensure_chatrooms_tab(main_window)?,
         };
         let (search, rows) =
             filter_chat_list(main_window, &snap, chat_display_name).ok_or_else(|| {
@@ -8776,28 +8801,93 @@ end run
         ensure_ax_permission()?;
         let app = bounded_application(pid)?;
         let main_window = find_main_window(&app)?;
-        let snap = ensure_chatrooms_tab(&main_window, false)?;
+        // Only an exceeded snapshot budget fails here.
+        let snap = ensure_chatrooms_tab(&main_window)
+            .map_err(|error| coded(ErrorCode::ChatListTimeout, format!("{error:#}")))?;
         let table = snap
             .find_first("AXTable")
             .ok_or_else(|| anyhow!("could not find chat list table in KakaoTalk's AX tree"))?;
 
-        let mut rows = Vec::new();
-        table.find_all("AXRow", &mut rows);
+        let mut source = LiveChatList {
+            started_at: Instant::now(),
+            reads: 0,
+        };
+        let rows = ax_tree::read_chat_list(&mut source, &table.element);
+        trace(
+            source.started_at,
+            &format!(
+                "chat list: {} chats in {} reads",
+                rows.as_ref().map_or(0, Vec::len),
+                source.reads
+            ),
+        );
+        Ok(rows?.into_iter().map(list_row).collect())
+    }
 
-        Ok(rows.into_iter().filter_map(chat_row).collect())
+    /// The running KakaoTalk's chat list, within one snapshot's time limit.
+    struct LiveChatList {
+        started_at: Instant,
+        reads: usize,
+    }
+
+    impl ax_tree::ChatListSource for LiveChatList {
+        type Element = AXUIElement;
+
+        fn read(
+            &mut self,
+            element: &AXUIElement,
+            attributes: &[&str],
+        ) -> Result<ax_tree::ChatListNode<AXUIElement>, ax_tree::ChatListReadError> {
+            self.reads += 1;
+            let values = try_copy_attributes(element, attributes).map_err(|error| {
+                if error == kAXErrorCannotComplete {
+                    ax_tree::ChatListReadError::NoAnswer
+                } else {
+                    ax_tree::ChatListReadError::Unreadable
+                }
+            })?;
+            let mut node = ax_tree::ChatListNode {
+                role: String::new(),
+                value: None,
+                y: None,
+                children: Vec::new(),
+            };
+            for (index, name) in (0..).zip(attributes) {
+                match *name {
+                    "AXRole" => node.role = string_in(&values, index).unwrap_or_default(),
+                    "AXValue" => node.value = string_in(&values, index),
+                    "AXPosition" => node.y = point_in(&values, index).map(|point| point.y),
+                    // A table without `AXRows` must not read as an empty list.
+                    "AXRows" if !is_array(&values, index) => {
+                        return Err(ax_tree::ChatListReadError::Unreadable)
+                    }
+                    "AXChildren" | "AXRows" => node.children = children_in(&values, index),
+                    _ => {}
+                }
+            }
+            Ok(node)
+        }
+
+        fn out_of_time(&self) -> bool {
+            self.started_at.elapsed() >= SNAPSHOT_MAX_DURATION
+        }
     }
 
     /// One chat-list row's name, unread badge, time and preview. Rows we
     /// can't name are `None`.
     fn chat_row(row: &AxNode) -> Option<ChatListRow> {
-        ax_tree::chat_row(&row.to_tree_node()).map(|data| ChatListRow {
+        ax_tree::chat_row(&row.to_tree_node()).map(list_row)
+    }
+
+    fn list_row(data: ax_tree::ChatListRowData) -> ChatListRow {
+        ChatListRow {
             name: data.name,
             unread: data.unread,
             members: data.members,
             preview: data.preview,
             timestamp: data.timestamp,
             unread_unparsed: data.unread_unparsed,
-        })
+        }
     }
 
     /// What tells same-name rows apart for a human: time, preview, pin.

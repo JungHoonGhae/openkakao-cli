@@ -36,6 +36,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - `--allow-non-interactive-send` and `doctor --ax-only` are accepted and do nothing.
 
+### Fixed
+- `ax-chats`, `ax-chats --unread` and `ax-watch` ask KakaoTalk for a third as much per chat-list row, so a list with hundreds of chats is less likely to run out of time while the window is on another desktop. They request only the four attributes they use instead of eleven, skip what is not a chat (columns, anything below a text), and no longer read the whole friends list first when that tab was showing. The output is unchanged.
+- When KakaoTalk still answers too slowly, they fail with the new error code `chat_list_timeout` and what to do, instead of `unclassified`. A row KakaoTalk did not answer for in time is now this error too; it used to be left out silently.
+
 ### Upgrading
 Old files stay on your Mac; openkakao-cli neither reads nor deletes them. Check them, then delete what you do not need:
 

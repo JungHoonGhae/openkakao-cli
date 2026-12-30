@@ -802,6 +802,119 @@ pub fn chat_row(row: &AxTreeNode) -> Option<ChatListRowData> {
     })
 }
 
+/// What one Accessibility read returned for a chat-list element. Attributes
+/// that were not requested, or that the element lacks, stay empty.
+#[derive(Debug, Clone)]
+pub struct ChatListNode<E> {
+    pub role: String,
+    pub value: Option<String>,
+    /// Top edge (`AXPosition`), which tells a badge from a member count.
+    pub y: Option<f64>,
+    /// `AXChildren`, or `AXRows` when that was requested.
+    pub children: Vec<E>,
+}
+
+/// Why an element could not be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChatListReadError {
+    /// KakaoTalk did not answer in time: the element exists but is unread.
+    NoAnswer,
+    /// The element is gone or does not support the read.
+    Unreadable,
+}
+
+/// Reads chat-list elements; each `read` is one Accessibility round trip.
+pub trait ChatListSource {
+    type Element;
+    fn read(
+        &mut self,
+        element: &Self::Element,
+        attributes: &[&str],
+    ) -> std::result::Result<ChatListNode<Self::Element>, ChatListReadError>;
+    /// Whether the time for the whole list is used up.
+    fn out_of_time(&self) -> bool;
+}
+
+/// Every chat in the chat list's `AXTable`, top to bottom, parsed by
+/// [`chat_row`]. All loaded rows are read, on screen or not: a round trip per
+/// node is all Accessibility offers, so only the list is walked (no columns,
+/// nothing below a text) and only what [`chat_row`] uses is requested. When
+/// time runs out this is an error, never a shorter list.
+pub fn read_chat_list<S: ChatListSource>(
+    source: &mut S,
+    table: &S::Element,
+) -> Result<Vec<ChatListRowData>> {
+    let timed_out = |done: usize, total: usize| {
+        coded(
+            ErrorCode::ChatListTimeout,
+            format!(
+                "KakaoTalk answered too slowly to read its whole chat list ({done} of {total} rows read); refusing to return part of it"
+            ),
+        )
+    };
+    let rows = match source.read(table, &["AXRows"]) {
+        Ok(node) => node.children,
+        Err(ChatListReadError::NoAnswer) => {
+            return Err(coded(
+                ErrorCode::ChatListTimeout,
+                "KakaoTalk did not answer when asked for its chat list's rows",
+            ))
+        }
+        Err(ChatListReadError::Unreadable) => {
+            return Err(coded(
+                ErrorCode::ChatListUnavailable,
+                "KakaoTalk's chat list exposes no rows",
+            ))
+        }
+    };
+    let mut chats = Vec::new();
+    for (done, row) in rows.iter().enumerate() {
+        let node = read_row_node(source, row, &["AXChildren"], 0)
+            .ok_or_else(|| timed_out(done, rows.len()))?;
+        chats.extend(chat_row(&node));
+    }
+    Ok(chats)
+}
+
+/// `element` and what is below it, or `None` when it could not be read in time.
+fn read_row_node<S: ChatListSource>(
+    source: &mut S,
+    element: &S::Element,
+    attributes: &[&str],
+    depth: usize,
+) -> Option<AxTreeNode> {
+    const MAX_DEPTH: usize = 128;
+    if depth > MAX_DEPTH || source.out_of_time() {
+        return None;
+    }
+    let node = match source.read(element, attributes) {
+        Ok(node) => node,
+        Err(ChatListReadError::NoAnswer) => return None,
+        Err(ChatListReadError::Unreadable) => return Some(AxTreeNode::default()),
+    };
+    let mut children = Vec::new();
+    if !matches!(node.role.as_str(), "AXStaticText" | "AXTextArea") {
+        for child in &node.children {
+            children.push(read_row_node(
+                source,
+                child,
+                &["AXRole", "AXChildren", "AXValue", "AXPosition"],
+                depth + 1,
+            )?);
+        }
+    }
+    Some(AxTreeNode {
+        role: node.role,
+        value: node.value,
+        frame: node.y.map(|y| AxFrame {
+            y,
+            ..Default::default()
+        }),
+        children,
+        ..Default::default()
+    })
+}
+
 /// The warning for chat-list rows whose unread badge could not be read, by
 /// count only. `None` when every badge was understood.
 pub fn unparsed_unread_warning(unparsed_rows: usize) -> Option<String> {
