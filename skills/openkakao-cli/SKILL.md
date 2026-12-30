@@ -67,7 +67,7 @@ signature = ""       # no signature line
 watermark = false    # no invisible watermark either; leave it out to keep the watermark
 ```
 
-In certain chats only (after 1.19.7):
+In certain chats only (1.20.0+):
 
 ```toml
 [send]
@@ -76,7 +76,7 @@ no_signature_chats = ["Example Room"]
 
 - Any one of `--no-prefix`, the global setting or a listed chat is enough to drop the signature.
 - Exact chat names, compared like `allowed_send_chats`; several chats with the same name all match. It covers `local-send`, `local-reply` and `safe-send propose` (the text is fixed when proposed, so an earlier proposal keeps its signature). `local-edit`, files and photos never add one.
-- Like `--no-prefix`, listing a chat also drops the watermark, so `ax-read --json` shows `via_openkakao: false` for these messages and `style --learn` can take them as the user's own writing. Do not use `via_openkakao` there to tell what an agent sent.
+- Listing a chat drops only the signature line. The watermark stays, so `ax-read --json` still shows `via_openkakao: true` and `style` still leaves these messages out. Only `--no-prefix` and `watermark = false` drop the watermark.
 - `local-send "<chat>" "<text>" --dry-run --json` shows `signature`, `watermark` and `signature_reason` (`no_prefix_flag`, `no_signature_chats`, `global_signature_off` or `default`).
 - Change these settings only when the user asks for it.
 

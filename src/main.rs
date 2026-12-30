@@ -64,7 +64,7 @@ struct Cli {
         long,
         global = true,
         alias = "no-signature",
-        help = "Send the text exactly as given: no '⌞ₛₑₙₜ ᵥᵢₐ ₒₚₑₙₖₐₖₐₒ' line ([send] signature) and no invisible watermark. [send] no_signature_chats = [\"exact chat name\"] does this for every message sent to those chats by name; [send] signature = \"\" drops the line in every chat, and watermark = false the watermark"
+        help = "Send the text exactly as given: no '⌞ₛₑₙₜ ᵥᵢₐ ₒₚₑₙₖₐₖₐₒ' line ([send] signature) and no invisible watermark. In the config, [send] no_signature_chats = [\"exact chat name\"] drops only the line in those chats, signature = \"\" only the line in every chat, and watermark = false the watermark"
     )]
     no_prefix: bool,
     #[arg(
@@ -1168,10 +1168,10 @@ fn run(cli: Cli) -> Result<()> {
     };
     let outgoing_by_chat_id = |message: &str| {
         let out = Outgoing::new(message, &config.send, no_prefix, None);
-        if !config.send.no_signature_chats.is_empty() && (out.signature || out.watermark) {
+        if !config.send.no_signature_chats.is_empty() && out.signature {
             eprintln!(
                 "Note: [send] no_signature_chats matches chat names, not chat ids; \
-                 use --no-prefix to send the text exactly as given."
+                 use --no-prefix to drop the signature (and the watermark)."
             );
         }
         out

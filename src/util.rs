@@ -63,11 +63,10 @@ impl Outgoing {
     pub fn new(message: &str, send: &SendConfig, no_prefix: bool, chat: Option<&str>) -> Self {
         let listed =
             chat.is_some_and(|chat| crate::ax_send::is_allowlisted(&send.no_signature_chats, chat));
-        let as_given = no_prefix || listed;
-        let signature = (!as_given && send.default_prefix != Some(false))
+        let signature = (!no_prefix && !listed && send.default_prefix != Some(false))
             .then(|| send.signature.as_deref().unwrap_or(DEFAULT_SIGNATURE))
             .filter(|signature| !signature.trim().is_empty());
-        let watermark = !as_given && send.watermark != Some(false);
+        let watermark = !no_prefix && send.watermark != Some(false);
         Self {
             text: format_outgoing_message(message, signature, watermark),
             signature: signature.is_some(),

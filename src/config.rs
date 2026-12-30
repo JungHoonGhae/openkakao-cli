@@ -54,8 +54,8 @@ pub struct SendConfig {
     pub signature: Option<String>,
     /// The invisible end marker on outgoing messages (default on).
     pub watermark: Option<bool>,
-    /// Chat display names whose messages go out exactly as given, as with
-    /// `--no-prefix`: no signature, no watermark. Matched like
+    /// Chat display names whose messages carry no signature; the watermark
+    /// stays, as with `signature = ""`. Matched like
     /// `[safety] allowed_send_chats` (the exact name only).
     #[serde(default)]
     pub no_signature_chats: Vec<String>,

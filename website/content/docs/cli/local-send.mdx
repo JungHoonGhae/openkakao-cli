@@ -119,7 +119,7 @@ signature = ""       # no signature line
 watermark = false    # no invisible watermark either
 ```
 
-To drop both in certain chats only, list the exact chat names:
+To drop the signature line in certain chats only, list the exact chat names. The watermark stays there unless `watermark = false`:
 
 ```toml
 [send]
@@ -128,7 +128,7 @@ no_signature_chats = ["Example Room"]
 
 Any one of `--no-prefix`, the global setting or a listed chat is enough to drop the signature.
 
-`--dry-run --json` shows the result in `signature`, `watermark` and `signature_reason`. Without the watermark, `ax-read --json` reports `via_openkakao: false` for these messages, and `style` can take them as your own writing.
+`--dry-run --json` shows the result in `signature`, `watermark` and `signature_reason`. Without the watermark, `ax-read --json` reports `via_openkakao: false` for a message, and `style` can take it as your own writing.
 
 ## When to use this vs local DB vs LOCO
 

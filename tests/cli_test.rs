@@ -496,12 +496,12 @@ fn json_run(home: &tempfile::TempDir, args: &[&str]) -> serde_json::Value {
 }
 
 #[test]
-fn no_signature_chats_drops_signature_and_watermark_for_the_exact_name_only() {
+fn no_signature_chats_drops_only_the_signature_for_the_exact_name_only() {
     let home = home_with_config("[send]\nno_signature_chats = [\"Example Room\"]\n");
     let listed = json_run(&home, &["local-send", "Example Room", "hello", "--dry-run"]);
-    assert_eq!(listed["message"], "hello");
+    assert_eq!(listed["message"], format!("hello{WATERMARK}"));
     assert_eq!(listed["signature"], false);
-    assert_eq!(listed["watermark"], false);
+    assert_eq!(listed["watermark"], true);
     assert_eq!(listed["signature_reason"], "no_signature_chats");
 
     for other in [
@@ -575,7 +575,7 @@ fn no_signature_chats_covers_replies_and_proposals() {
         let expected = if signed {
             format!("hello\n\n{SIGNATURE}{WATERMARK}")
         } else {
-            "hello".to_string()
+            format!("hello{WATERMARK}")
         };
         assert_eq!(intent["message"], expected);
 
@@ -588,7 +588,11 @@ fn no_signature_chats_covers_replies_and_proposals() {
             .success()
             .stdout(predicate::str::contains("Cancelled."));
         let stderr = String::from_utf8_lossy(&review.get_output().stderr).to_string();
-        assert_eq!(stderr.contains("text:   \"hello\"\n"), !signed, "{stderr}");
+        assert_eq!(
+            stderr.contains(&format!("text:   \"hello{WATERMARK}\"\n")),
+            !signed,
+            "{stderr}"
+        );
         assert_eq!(stderr.contains(SIGNATURE), signed, "{stderr}");
     }
 }
@@ -610,12 +614,18 @@ fn a_chat_id_send_says_no_signature_chats_cannot_apply() {
         .stderr(predicate::str::contains(note));
     send(&home, &["--no-prefix"]).stderr(predicate::str::contains(note).not());
     send(&home_with_config(""), &[]).stderr(predicate::str::contains(note).not());
+    // Only the watermark is added, which the list would keep anyway.
+    let off =
+        home_with_config("[send]\nsignature = \"\"\nno_signature_chats = [\"Example Room\"]\n");
+    send(&off, &[])
+        .stderr(predicate::str::contains(note).not())
+        .stderr(predicate::str::contains("signature: no, watermark: yes"));
 }
 
 #[test]
 fn an_empty_signature_turns_it_off_in_every_chat() {
-    // The watermark has its own switch, unless the chat is listed.
-    for (config, unlisted) in [
+    // The watermark has its own switch; listing a chat gives the same text.
+    for (config, expected) in [
         ("signature = \"\"\n", format!("hello{WATERMARK}")),
         ("signature = \"\"\nwatermark = false\n", "hello".to_string()),
     ] {
@@ -627,12 +637,12 @@ fn an_empty_signature_turns_it_off_in_every_chat() {
             ["send", "123", "hello", "--dry-run"],
         ] {
             let sent = json_run(&home, &args);
-            assert_eq!(sent["message"], unlisted);
+            assert_eq!(sent["message"], expected);
             assert_eq!(sent["signature"], false);
             assert_eq!(sent["signature_reason"], "global_signature_off");
         }
         let listed = json_run(&home, &["local-send", "Example Room", "hello", "--dry-run"]);
-        assert_eq!(listed["message"], "hello");
+        assert_eq!(listed["message"], expected);
         assert_eq!(listed["signature_reason"], "no_signature_chats");
     }
 }
