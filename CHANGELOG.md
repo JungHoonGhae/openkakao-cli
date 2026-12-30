@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.20.0] - 2026-12-30
 
 ### Added
 - **`[send] no_signature_chats = ["Example Room"]`** leaves the signature line off messages to the listed chats, whichever tool sends them. The invisible watermark stays, as with the global `signature = ""`, so `ax-read --json` still reports `via_openkakao`; only `--no-prefix` and `watermark = false` drop it. The setting applies to `local-send`, `local-reply` and `safe-send propose`, and matches the exact chat name like `allowed_send_chats`. `send`, `send-me` and `edit` know only a chat id, so the list cannot apply there; they print a note when they add a signature.
@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - The docs, `--help` and the agent skill now say how to turn the signature off in every chat: `[send] signature = ""`, plus `watermark = false` for the watermark. Both settings already existed and work as before.
+
+### Notes
+- Tested without a live KakaoTalk: `local-reply` up to its review prompt, so its `--dry-run` output has not been run.
 
 ## [1.19.7] - 2026-12-30
 
