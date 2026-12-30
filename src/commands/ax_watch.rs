@@ -2,8 +2,7 @@
 //! the macOS Accessibility API and fires the existing hook/webhook machinery
 //! when a chat's unread count increases. No server contact (no ban risk),
 //! background (never steals focus), non-intrusive (never opens a chat, so
-//! unread state is untouched). Replaces the LOCO-based `watch`, which needs a
-//! server session that recent KakaoTalk builds break.
+//! unread state is untouched).
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -49,8 +48,8 @@ pub struct AxWatchOptions {
     pub allow_side_effects: bool,
 }
 
-/// Build the current-time ISO-8601 string, matching the LOCO watch's
-/// `received_at` format (UTC, RFC 3339) so both event sources agree.
+/// Build the current-time ISO-8601 string, in the `received_at` format
+/// `notif-watch` uses (UTC, RFC 3339) so both event sources agree.
 fn now_iso() -> String {
     chrono::Utc::now().to_rfc3339()
 }
@@ -98,10 +97,8 @@ pub fn cmd_ax_watch(options: AxWatchOptions) -> Result<()> {
         webhook_headers,
         webhook_signing_secret: options.webhook_signing_secret.clone(),
         webhook_format: options.webhook_format,
-        chat_ids: vec![],
         chat_names: options.hook_chats.clone(),
         keywords: options.hook_keywords.clone(),
-        message_types: vec![],
         fail_fast: options.fail_fast,
         min_hook_interval_secs: options.min_hook_interval_secs,
         min_webhook_interval_secs: options.min_webhook_interval_secs,

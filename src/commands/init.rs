@@ -92,7 +92,7 @@ fn detected_target(home: &Path, env: &dyn Fn(&str) -> Option<String>) -> SkillTa
 
 const NEW_CONFIG_HEADER: &str = "\
 # openkakao-cli configuration (created by `openkakao-cli init`).
-# Login-free sends stay off until exact chat names are allowlisted, e.g.
+# AX sends stay off until exact chat names are allowlisted, e.g.
 #   openkakao-cli init --allow-chat \"<exact chat name>\"
 ";
 
@@ -311,7 +311,7 @@ pub fn cmd_init(opts: InitOptions) -> Result<()> {
         }
     };
 
-    say("openkakao-cli init: login-free KakaoTalk setup\n\n1. AX readiness (read-only)".into());
+    say("openkakao-cli init: KakaoTalk setup\n\n1. AX readiness (read-only)".into());
     let (mut checks_failed, mut checks) = crate::commands::doctor::print_ax_checks(opts.json);
     let has_code =
         |checks: &[serde_json::Value], code: &str| checks.iter().any(|check| check["code"] == code);

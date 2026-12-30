@@ -1,86 +1,47 @@
 ---
 title: Sending Messages
-description: Send text, photos, videos, and files via LOCO protocol.
+description: Send text, photos and files, reply, and let a person approve what a tool wrote.
 ---
 
-## Text Messages
+Every send goes through the KakaoTalk app on this Mac. Name the chat by its exact display name. Sending is off until you [approve it](/docs/cli/local-send#safety).
+
+## Text
 
 ```bash
-# With confirmation prompt
-openkakao-cli send <chat_id> "Hello!"
-
-# Skip confirmation
-openkakao-cli send <chat_id> "Hello!" -y
+openkakao-cli local-send "Example Room" "Hello!" --dry-run
+openkakao-cli local-send "Example Room" "Hello!" -y
 ```
 
-> [!NOTE]
-> Messages end with the signature line `⌞ₛₑₙₜ ᵥᵢₐ ₒₚₑₙₖₐₖₐₒ` for traceability. Change it with `[send] signature`, drop it with `--no-prefix`.
+Messages end with the signature line `⌞ₛₑₙₜ ᵥᵢₐ ₒₚₑₙₖₐₖₐₒ`. Change it with `[send] signature`, or drop it with `--no-prefix`.
+
+## Photos and files
 
 ```bash
-# Without the signature
-openkakao-cli --no-prefix send <chat_id> "Hello!" -y
+openkakao-cli local-send-photo "Example Room" photo.jpg -y
+openkakao-cli local-send-file "Example Room" document.pdf -y
 ```
 
-## Photos
+A file counts as sent only once KakaoTalk has finished the upload. The size limit is `[ax] max_file_mb` (300 MiB); photos can be up to 50 MiB.
+
+## Reply to a message
 
 ```bash
-openkakao-cli send-photo <chat_id> photo.jpg -y
-# or
-openkakao-cli send-file <chat_id> photo.jpg -y
+openkakao-cli local-reply "Example Room" "On it." --to-last -y
+openkakao-cli local-reply "Example Room" "On it." --match "Can you check this?" -y
 ```
 
-Supported formats: JPEG, PNG, GIF. The CLI auto-detects the image type from magic bytes and extracts dimensions for the thumbnail metadata.
+`--match` needs the whole text of the message.
 
-## Videos
+## A person approves first
+
+A script or an AI agent proposes a message. Nothing is sent until a person approves it in a terminal:
 
 ```bash
-openkakao-cli send-file <chat_id> video.mp4 -y
+openkakao-cli safe-send propose "Example Room" "Draft reply"
+openkakao-cli safe-send list
+openkakao-cli safe-send approve <intent_id>
 ```
 
-Supported formats: MP4, MOV, WebM.
+## If the result is uncertain
 
-## Files
-
-```bash
-openkakao-cli send-file <chat_id> document.pdf -y
-```
-
-Any file type is supported. The CLI detects media types automatically and falls back to generic file upload.
-
-## How It Works
-
-Media upload uses the LOCO SHIP+POST protocol:
-
-1. **SHIP** — Request an upload slot from the main LOCO server (returns CDN host, port, key)
-2. **POST** — Connect to the upload server, send file metadata (size, type, dimensions)
-3. **Data** — Send the encrypted file data through the AES-GCM channel
-4. **WRITE** — Send the chat message with the attachment URL
-
-<Mermaid
-  chart={`
-sequenceDiagram
-    participant CLI as openkakao-cli
-    participant LOCO as LOCO Server
-    participant CDN as Upload Server (Kage CDN)
-
-    CLI->>LOCO: SHIP (chatId, type, size)
-    LOCO-->>CLI: vhost, port, key
-    CLI->>CDN: RSA Handshake + POST (metadata)
-    CLI->>CDN: Encrypted file data
-    CDN-->>CLI: Upload complete (status=0)
-    CLI->>LOCO: WRITE (msg with attachment URL)
-`}
-/>
-
-## Open Chat Safety
-
-Sending to open chats (public chat rooms) has a higher risk of account restrictions. The CLI blocks this by default:
-
-```bash
-# This will be blocked
-openkakao-cli send <open_chat_id> "message" -y
-# Error: Open chat send blocked (use --force to override)
-
-# Override with --force
-openkakao-cli send <open_chat_id> "message" -y --force
-```
+`delivery_uncertain` means the message may already be in the chat. Look before you send it again.

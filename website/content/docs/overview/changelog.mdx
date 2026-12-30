@@ -5,8 +5,8 @@ description: Release notes for OpenKakao.
 
 # Changelog
 
-<Callout title="Currently: login-free send/read via local-send / ax-read">
-[`local-send`/`ax-read`](/docs/cli/local-send) give a fully login-free path for both sending and reading real messages. Server login (`login --save`/`login --manual`) is still broken on recent KakaoTalk macOS builds ([#20](https://github.com/JungHoonGhae/openkakao-cli/issues/20), [#22](https://github.com/JungHoonGhae/openkakao-cli/issues/22)) — **do not repeatedly retry it from an unregistered device, that can get your account's sub-device login blocked.**
+<Callout type="warn" title="Unreleased: a breaking change">
+Commands that logged in to Kakao's servers or opened KakaoTalk's database are removed. Running one prints what to use instead. The replacements and the old files you can delete are in [`CHANGELOG.md`](https://github.com/JungHoonGhae/openkakao-cli/blob/main/CHANGELOG.md). Older entries below describe the tool as it was then.
 </Callout>
 
 This page highlights major releases. Every release, including v1.5 through v1.10, is in [`CHANGELOG.md`](https://github.com/JungHoonGhae/openkakao-cli/blob/main/CHANGELOG.md).

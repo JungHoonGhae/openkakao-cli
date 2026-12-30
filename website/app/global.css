@@ -15,7 +15,6 @@
   --security-color: hsl(8, 68%, 52%);
   --automation-color: hsl(153, 48%, 40%);
   --cli-color: hsl(218, 59%, 52%);
-  --protocol-color: hsl(273, 50%, 52%);
 
   --color-landing-foreground: #59592a;
   --color-landing-foreground-200: #a8a866;
@@ -34,7 +33,6 @@
   --security-color: #ff9575;
   --automation-color: #8fe0bd;
   --cli-color: #96b8ff;
-  --protocol-color: #cfb2ff;
 }
 
 @theme inline {

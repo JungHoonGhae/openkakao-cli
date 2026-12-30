@@ -18,8 +18,7 @@ body, the room/sender name, a `<room_id>_<msg_id>` identity, a timestamp, and
   Space) — the window-visibility requirement disappears.
 - Distinguishes self vs. incoming perfectly (a message you send posts no
   notification).
-- Read-only and local: no server contact, no ban risk, no focus stealing, no
-  login, no DB decryption.
+- Read-only and local: no contact with Kakao's servers, no focus stealing.
 - By default, retained notifications establish a no-flood startup baseline;
   `--replay-existing` explicitly processes messages still retained from watcher
   downtime, with `(room_id, msg_id)` deduplication.
@@ -231,18 +230,6 @@ call typed tools instead of shelling out:
   `[ax]` focus policy), and tool errors carry the CLI's stable `code` and `fix`.
 - No new dependency is needed: JSON-RPC over stdio with `serde_json`, one
   request at a time, and the AX calls run on the main thread.
-
-## Sealed: local DB tailing (SQLCipher) — NO-GO on current builds
-
-The originally-planned north star — tailing the local SQLCipher message DB by
-`log_id` — is **NO-GO** on KakaoTalk macOS 26.5.0+ and is not being pursued.
-Findings (see `docs/research/db-key-derivation.md`, issues #40 / #43): the DB
-name and key are no longer a derivable PBKDF2 recipe but values stored
-AES-encrypted via NTSetting; a dynamic hook is blocked because re-signing the
-app to attach a debugger loses its Keychain access and it logs itself out, so it
-never opens the message DB offline. Recovering the key would require either
-disabling SIP to debug the untouched app, or reversing the NTSetting AES store —
-neither pursued. If a future build reopens this, it returns as a fresh effort.
 
 ## If notification coverage isn't enough: message-bubble diffing (AX, Tier 2)
 

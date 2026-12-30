@@ -48,38 +48,25 @@ The safest use of OpenKakao is not maximal automation. It is controlled local au
 - automatic replies in public or open chats
 - broad scraping of all conversations without a clear need
 - forwarding sensitive chat content into external AI or SaaS tools
-- cron jobs that keep retrying on auth or server errors without supervision
+- cron jobs that keep retrying after an error without supervision
 
 ## Open Chat Caution
 
 Open chats are a higher-risk surface. If you are automating sends there, assume the bar for suspicious behavior is lower and use the strongest possible restraint.
 
-## Rate Limiting by Chat Type
+## Pace
 
-Different chat types have different risk profiles and should be treated with different frequency limits:
-
-| Chat type | CLI flag | Recommended behavior |
-|-----------|----------|---------------------|
-| MemoChat (`memo`) | none needed | Safe for frequent testing and automation dry-runs |
-| DM / Group (`dm`, `group`) | default | Normal operation; keep send frequency reasonable (seconds between messages, not milliseconds) |
-| Open chat (`open`) | `--force` required for full-history reads (`--all`) | High ban risk; the CLI enforces a 500ms minimum delay between read batches; keep sends infrequent and purposeful |
-
-For automation loops, build in explicit delays between operations:
-
-- **Reads**: The CLI enforces 500ms minimum delay for open chat SYNCMSG batches. For DM/group chats, the default 100ms `--delay-ms` is reasonable.
-- **Sends**: No built-in rate limiter. Your automation code should enforce its own send interval. A minimum of 2-3 seconds between sends is a safe starting point.
-- **Watch hooks**: Controlled by `safety.min_hook_interval_secs` and `safety.min_webhook_interval_secs` in config.
-
-Open chats require `--force` for full-history reads (`--all` flag) precisely because the risk is higher. Single-page reads and other operations do not require `--force`. If your workflow touches open chats, keep the scope as narrow as possible and monitor for any account warnings.
+- **Sends**: there is no built-in limit for `local-send`. Leave at least a few seconds between sends in your own scripts. `safe-send` has per-chat and overall limits.
+- **Hooks and webhooks**: `safety.min_hook_interval_secs` and `safety.min_webhook_interval_secs` set the minimum spacing.
 
 ## Machine Hygiene
 
 <Cards>
   <Card title="Run on a machine you control">
-    The host matters because the CLI necessarily touches sensitive local app state and credentials.
+    The host matters because the CLI can read and write your chats there.
   </Card>
-  <Card title="Treat the credential file as privileged">
-    `~/.config/openkakao/credentials.json` should be handled like authentication material, not disposable cache.
+  <Card title="Keep the approved list short">
+    Any local process can send to the chats in `allowed_send_chats`. List only chats that may receive such sends.
   </Card>
   <Card title="Review automation code">
     Shell snippets, hooks, and agent wrappers can widen risk much faster than the base CLI does.
@@ -91,7 +78,6 @@ Open chats require `--force` for full-history reads (`--all` flag) precisely bec
 
 - use a machine you control
 - protect your user account and disk
-- treat the credential file as sensitive material
 - avoid running ad hoc automation copied from unreviewed sources
 
 ## Incident Response Mindset
@@ -99,8 +85,8 @@ Open chats require `--force` for full-history reads (`--all` flag) precisely bec
 If anything looks wrong:
 
 1. stop unattended jobs
-2. inspect saved credentials and shell history
-3. rotate or refresh auth state as needed
+2. check the chats in KakaoTalk and `openkakao-cli safe-send list`
+3. set `allow_ax_send = false`
 4. narrow the workflow before turning it back on
 
 <Callout type="warn" title="Do not debug by widening the workflow">

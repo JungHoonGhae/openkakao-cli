@@ -10,7 +10,7 @@ pub struct AxReadOptions {
 }
 
 /// Read recent messages via AX automation (scrapes the open KakaoTalk chat
-/// window) — no local SQLCipher DB access required. See `src/ax_send.rs`.
+/// window). See `src/ax_send.rs`.
 pub fn cmd_ax_read(opts: AxReadOptions) -> Result<()> {
     let AxReadOptions {
         ref chat_name,

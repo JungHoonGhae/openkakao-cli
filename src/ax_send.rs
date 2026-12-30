@@ -1,9 +1,7 @@
 //! AX-automation-based message and photo sending.
 //!
-//! Drives the real KakaoTalk macOS UI via the Accessibility API instead of
-//! the LOCO protocol, so it works even though server login (`-100`) and
-//! LOCO auth are broken (see README deprecation notice). No network or
-//! KakaoTalk-server contact happens anywhere in this module.
+//! Drives the real KakaoTalk macOS UI via the Accessibility API: no
+//! network or KakaoTalk-server contact happens anywhere in this module.
 //!
 //! Ported from the sibling Swift project kakaocli
 //! (https://github.com/silver-flight-group/kakaocli, MIT), with one
@@ -2352,8 +2350,7 @@ mod imp {
     ///
     /// We shell out rather than link `NSRunningApplication`/AppKit bindings
     /// because this is the only place we need a pid lookup and it keeps the
-    /// dependency surface small (matches `local_db.rs`'s existing convention of
-    /// shelling out to `ioreg` for platform info).
+    /// dependency surface small.
     pub fn find_kakaotalk_pid() -> Result<i32> {
         let output = Command::new("pgrep")
             .args(["-x", "KakaoTalk"])
@@ -6232,9 +6229,7 @@ end run
     /// list. Uses an already-open exact-title window directly (no chat-list
     /// walk, no foreground change); with `--open-if-needed` a closed chat is
     /// opened from the list first and the foreground handed back right after.
-    /// No local SQLCipher DB access, so this works even when `local_db.rs`'s
-    /// key derivation is stale for the installed KakaoTalk build. Only
-    /// messages already rendered on screen are returned — older history
+    /// Only messages already rendered on screen are returned — older history
     /// requires scrolling up in KakaoTalk first.
     pub fn read_via_ax(chat_display_name: &str, count: usize, expand: bool) -> Result<ChatView> {
         let started = Instant::now();

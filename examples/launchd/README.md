@@ -1,6 +1,6 @@
 # launchd
 
-Use these files as a starting point for long-running unattended OpenKakao jobs on macOS. The recommended receiver is the login-free, durable `notif-watch` LaunchAgent; the older `watch` examples require a LOCO server session and remain only for legacy setups.
+Use these files as a starting point for long-running unattended OpenKakao jobs on macOS. The receiver is the durable `notif-watch` LaunchAgent.
 
 Recommended shape:
 
@@ -41,4 +41,4 @@ Unload:
 launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.openkakao.notif-watch.plist
 ```
 
-To add a hook or webhook, edit the wrapper and add `--unattended --allow-watch-side-effects` before `notif-watch`, then add the desired sink flags after it. This permission enables only the configured local/HTTP side effect; `notif-watch` itself never performs a Kakao write or server login.
+To add a hook or webhook, edit the wrapper and add `--unattended --allow-watch-side-effects` before `notif-watch`, then add the desired sink flags after it. This permission enables only the configured local/HTTP side effect; `notif-watch` itself never writes to KakaoTalk.

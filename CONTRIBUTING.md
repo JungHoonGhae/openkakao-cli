@@ -44,7 +44,7 @@ chore: 빌드/도구 변경
 
 ```
 feat: add chat room search by name
-fix: handle expired token gracefully
+fix: handle a closed chat window gracefully
 docs: update API endpoint documentation
 ```
 

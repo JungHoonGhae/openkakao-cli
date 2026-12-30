@@ -16,10 +16,10 @@ The strongest patterns start with reading and structuring message context first,
     Turn unread chats into summaries, review queues, dashboards, or operator-facing digests.
   </Card>
   <Card icon={<Database />} title="Local knowledge capture">
-    Export selected message slices into JSON, SQLite, search indexes, or notes you already control.
+    Export selected chats into CSV, SQLite, search indexes, or notes you already control.
   </Card>
   <Card icon={<BellRing />} title="Event-driven reactions">
-    Use watch mode when you need notifications, hooks, or webhook delivery near real time.
+    Use `notif-watch` when you need notifications, hooks, or webhook delivery near real time.
   </Card>
   <Card icon={<Bot />} title="LLM augmentation">
     Summarize, classify, or draft from chat context without handing full control to an unsupervised reply loop.
@@ -37,8 +37,8 @@ The strongest patterns start with reading and structuring message context first,
 Use KakaoTalk like an inbox you can actually process.
 
 ```bash
-openkakao-cli unread --json
-openkakao-cli read <chat_id> -n 50 --json | jq '.'
+openkakao-cli ax-chats --unread --json
+openkakao-cli ax-read "Example Room" -n 50 --json | jq '.'
 ```
 
 This is the best first automation because it stays read-only and keeps the trust boundary narrow.
@@ -47,17 +47,17 @@ This is the best first automation because it stays read-only and keeps the trust
 
 Move message slices into local systems you already control.
 
-- write JSON snapshots into `sqlite3`
+- load `ax-export` files into `sqlite3`
 - build local search over selected chats
 - attach summaries to notes or internal tools
 - keep personal context out of a hosted relay by default
 
 ### 3. Event-Driven Operator Workflows
 
-Use `watch` when you need reaction speed rather than periodic polling.
+Use `notif-watch` when you need reaction speed rather than periodic polling.
 
 ```bash
-openkakao-cli watch --chat-id <chat_id>
+openkakao-cli --json notif-watch
 ```
 
 Typical uses:
@@ -81,40 +81,40 @@ Good patterns:
 ## Pull vs Push
 
 <Cards>
-  <Card title="Pull" href="/docs/cli/message">
+  <Card title="Pull" href="/docs/cli/overview">
     Use scheduled reads when delay is acceptable and you want a simpler failure model.
   </Card>
   <Card title="Push" href="/docs/cli/watch">
-    Use watch mode when you need event-driven behavior and can handle reconnect boundaries explicitly.
+    Use `notif-watch` when you need event-driven behavior.
   </Card>
 </Cards>
 
 ### Pull
 
 ```bash
-openkakao-cli unread --json
-openkakao-cli read <chat_id> -n 50 --json
+openkakao-cli ax-chats --unread --json
+openkakao-cli ax-read "Example Room" -n 50 --json
 ```
 
 Choose this when:
 
 - you want predictable one-shot jobs
-- reconnect logic would be unnecessary overhead
+- a long-running process would be unnecessary overhead
 - a few minutes of delay is fine
 
 ### Push
 
 ```bash
-openkakao-cli watch --chat-id <chat_id>
+openkakao-cli --json notif-watch
 ```
 
 Choose this when:
 
 - you need near-real-time notifications
 - you are building review queues or alerting
-- you can handle reconnects and delivery boundaries explicitly
+- you can keep a process running and handle repeated deliveries
 
-`watch` is more powerful, but it also raises the importance of reconnect logic, observability, and safe fallbacks.
+`notif-watch` is faster to react, but it is a process you have to keep running. `--durable` saves events and retries failed hooks.
 
 ## Common Stack
 
@@ -140,7 +140,7 @@ Choose this when:
   <Card title="Watch Patterns" href="/docs/automation/watch-patterns">
     Narrow event-driven designs for local hooks and webhooks.
   </Card>
-  <Card title="read" href="/docs/cli/message">
-    Command-level reference for pulling message history safely.
+  <Card title="CLI Overview" href="/docs/cli/overview">
+    Every command in one table.
   </Card>
 </Cards>

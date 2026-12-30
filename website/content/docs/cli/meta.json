@@ -1,25 +1,14 @@
 {
   "title": "CLI",
-  "description": "Command reference for authentication, chats, reads, sends, and watch",
+  "description": "Command reference for reading, sending, watching and diagnostics",
   "icon": "Terminal",
   "root": true,
   "pages": [
     "---Introduction---",
     "overview",
-    "---Session & Identity---",
-    "auth",
-    "profile",
-    "friends",
-    "---AX Automation (Login-free)---",
+    "---Commands---",
     "local-send",
-    "---Local Database---",
-    "local-db",
-    "---Chats & Messages---",
-    "chat",
-    "message",
-    "send",
     "watch",
-    "media",
     "---Diagnostics---",
     "diagnostics"
   ]

@@ -1,15 +1,15 @@
 ---
 title: local-send / local-send-photo / ax-read
-description: Send text or photos and read real messages without a server session, by driving the KakaoTalk UI directly.
+description: Send text, photos and files and read messages by driving the KakaoTalk app.
 ---
 
-<Callout title="No server contact, no local DB dependency">
-  `local-send`, `local-send-photo`, and `ax-read` drive the real KakaoTalk macOS app through the Accessibility (AX) API — selecting a chat row, typing into the composer or driving the native file picker, and reading rendered message bubbles. None of them talk to Kakao's servers or the local SQLCipher database. This is why they keep working even while [server login is broken](/docs/getting-started/authentication) and the [local DB is unreliable](/docs/cli/local-db) on current KakaoTalk builds.
+<Callout title="Through the official app">
+  `local-send`, `local-send-photo`, and `ax-read` drive the real KakaoTalk macOS app through the Accessibility (AX) API. They never connect to Kakao's servers and never open KakaoTalk's database.
 </Callout>
 
 ## How it works
 
-All three commands find the target chat by its **exact display name**, the same text shown in KakaoTalk's chat list — not a chat-id. There is no local database to cross-check the target against anymore, so:
+All three commands find the target chat by its **exact display name**, the same text shown in KakaoTalk's chat list — not a chat-id. So:
 
 - Matching is exact, not substring — a search for `"Alice"` will not accidentally match an `"Alice & Bob"` group chat.
 - If more than one visible chat shares the exact same display name, all three refuse to guess and return an error.
@@ -87,7 +87,7 @@ openkakao-cli ax-read "chat display name" --json
 ```
 
 <Callout type="warn" title="Only what's on screen">
-  `ax-read` returns messages already rendered in the chat window. It does not scroll for you — if you need older history, scroll up in KakaoTalk first, then re-run the command.
+  `ax-read` returns messages already rendered in the chat window. It does not scroll for you — see [Older messages](#older-messages).
 </Callout>
 
 ## Safety
@@ -130,26 +130,25 @@ Any one of `--no-prefix`, the global setting or a listed chat is enough to drop 
 
 `--dry-run --json` shows the result in `signature`, `watermark` and `signature_reason`. Without the watermark, `ax-read --json` reports `via_openkakao: false` for a message, and `style` can take it as your own writing.
 
-## When to use this vs local DB vs LOCO
+## Older messages
 
-| Scenario | Recommended |
-|----------|-------------|
-| Send a real message, server login broken | `local-send` |
-| Send a photo, server login broken | `local-send-photo` |
-| Read what's currently visible in a chat, server login broken | `ax-read` |
-| Full message history, server login working | `read` (LOCO) |
-| Full message history, server login broken | not currently available — `ax-read` only sees what's rendered |
+`ax-read` shows what the window has rendered. For the whole history, use KakaoTalk's own export:
+
+```bash
+openkakao-cli ax-export "chat display name" --output ~/Documents
+openkakao-cli ax-search "chat display name" "keyword"
+```
 
 ## Next
 
 <Cards>
-  <Card title="Local Database" href="/docs/cli/local-db">
-    Why the local-DB read path is currently unreliable.
+  <Card title="notif-watch / ax-watch" href="/docs/cli/watch">
+    Notice incoming messages.
   </Card>
-  <Card title="send" href="/docs/cli/send">
-    The LOCO-based send path, for when server login works.
+  <Card title="Sending Messages" href="/docs/automation/sending-messages">
+    Files, replies and proposals that a person approves.
   </Card>
   <Card title="Troubleshooting" href="/docs/getting-started/troubleshooting">
-    Common failure modes, including the current login breakage.
+    Common failures and what to do.
   </Card>
 </Cards>
