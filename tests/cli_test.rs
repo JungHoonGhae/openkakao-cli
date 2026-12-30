@@ -12,7 +12,7 @@ fn help_exits_zero() {
         .arg("--help")
         .assert()
         .success()
-        .stdout(predicate::str::contains("OpenKakao Rust CLI"));
+        .stdout(predicate::str::contains("through the official macOS app"));
 }
 
 #[test]
@@ -21,15 +21,11 @@ fn help_lists_expected_subcommands() {
     let stdout = String::from_utf8_lossy(&output.stdout);
 
     for subcmd in &[
-        "auth",
-        "chats",
-        "read",
-        "send",
-        "watch",
+        "ax-chats",
+        "ax-read",
+        "local-send",
+        "notif-watch",
         "doctor",
-        "members",
-        "delete",
-        "mark-read",
         "safe-send",
         "ax-capture",
     ] {
@@ -61,79 +57,14 @@ fn invalid_subcommand_exits_nonzero() {
 }
 
 #[test]
-fn send_without_args_fails() {
-    cmd().arg("send").assert().failure().stderr(
-        predicate::str::contains("required arguments").or(predicate::str::contains("Usage")),
-    );
-}
-
-#[test]
-fn read_without_chat_id_fails() {
-    cmd().arg("read").assert().failure().stderr(
-        predicate::str::contains("required arguments").or(predicate::str::contains("Usage")),
-    );
-}
-
-#[test]
 fn json_flag_is_global() {
     // --json should be accepted before any subcommand
-    // doctor doesn't require credentials for basic checks
     cmd().args(["--json", "--help"]).assert().success();
 }
 
 #[test]
 fn no_color_flag_is_global() {
     cmd().args(["--no-color", "--help"]).assert().success();
-}
-
-#[test]
-fn watch_accepts_capture_flag() {
-    cmd()
-        .args(["watch", "--capture", "--help"])
-        .assert()
-        .success()
-        .stdout(predicate::str::contains("capture"));
-}
-
-#[test]
-fn probe_accepts_capture_pushes_flag() {
-    cmd()
-        .args(["probe", "PING", "--capture-pushes", "--help"])
-        .assert()
-        .success()
-        .stdout(predicate::str::contains("capture-pushes"));
-}
-
-#[test]
-fn delete_help_works() {
-    cmd()
-        .args(["delete", "--help"])
-        .assert()
-        .success()
-        .stdout(predicate::str::contains("Delete a message"));
-}
-
-#[test]
-fn delete_without_args_fails() {
-    cmd().arg("delete").assert().failure().stderr(
-        predicate::str::contains("required arguments").or(predicate::str::contains("Usage")),
-    );
-}
-
-#[test]
-fn mark_read_help_works() {
-    cmd()
-        .args(["mark-read", "--help"])
-        .assert()
-        .success()
-        .stdout(predicate::str::contains("Mark messages as read"));
-}
-
-#[test]
-fn mark_read_without_args_fails() {
-    cmd().arg("mark-read").assert().failure().stderr(
-        predicate::str::contains("required arguments").or(predicate::str::contains("Usage")),
-    );
 }
 
 #[test]
@@ -169,22 +100,21 @@ fn doctor_json_outputs_valid_json() {
     let checks = parsed["checks"]
         .as_array()
         .expect("doctor --json 'checks' should be an array");
-    let rest_check = checks
-        .iter()
-        .find(|c| c["check"] == "REST API token")
-        .expect("default doctor should include REST API token check");
-    assert_eq!(rest_check["status"], "warn");
-    assert!(
-        rest_check["detail"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("skipped (legacy)"),
-        "doctor must skip legacy REST verify_token() when credentials.json is absent: {rest_check}"
-    );
+    // Nothing here reads KakaoTalk's database or a saved server login.
+    for check in checks {
+        let name = check["check"].as_str().unwrap();
+        assert!(
+            ["Cache.db", "REST", "LOCO", "SQLCipher", "credentials"]
+                .iter()
+                .all(|gone| !name.contains(gone)),
+            "{name}"
+        );
+        assert_ne!(name, "Removed settings");
+    }
 }
 
 #[test]
-fn doctor_strict_exits_one_with_single_json_document_when_check_fails() {
+fn doctor_strict_exit_code_matches_its_single_json_document() {
     let home = tempfile::tempdir().unwrap();
     let xdg_config = home.path().join(".config");
     let xdg_state = home.path().join(".local/state");
@@ -198,94 +128,13 @@ fn doctor_strict_exits_one_with_single_json_document_when_check_fails() {
         .args(["--json", "doctor", "--strict"])
         .output()
         .unwrap();
-    assert_eq!(
-        output.status.code(),
-        Some(1),
-        "doctor --strict should exit 1 when any check fails (e.g. missing Cache.db in temp HOME)"
-    );
     let stdout = String::from_utf8_lossy(&output.stdout);
     let parsed: serde_json::Value = serde_json::from_str(&stdout)
         .expect("doctor --json --strict must emit a single valid JSON object on stdout");
-    assert_eq!(parsed["ok"], serde_json::json!(false));
+    // Whether a check fails here depends on KakaoTalk.app being installed.
+    let ok = parsed["ok"].as_bool().unwrap();
+    assert_eq!(output.status.code(), Some(if ok { 0 } else { 1 }));
     assert!(parsed["checks"].is_array());
-}
-
-#[test]
-fn doctor_ax_only_skips_legacy_server_and_db_checks() {
-    let home = tempfile::tempdir().unwrap();
-    let xdg_config = home.path().join(".config");
-    let xdg_state = home.path().join(".local/state");
-    let xdg_data = home.path().join(".local/share");
-    let output = cmd()
-        .env("HOME", home.path())
-        .env("XDG_CONFIG_HOME", &xdg_config)
-        .env("XDG_STATE_HOME", &xdg_state)
-        .env("XDG_DATA_HOME", &xdg_data)
-        .env("OPENKAKAO_SKIP_LIVE_AX", "1")
-        .args(["--json", "doctor", "--ax-only"])
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "doctor --ax-only without --strict should exit 0"
-    );
-    let parsed: serde_json::Value =
-        serde_json::from_slice(&output.stdout).expect("doctor --ax-only --json should be JSON");
-    assert_eq!(parsed["ax_only"], serde_json::json!(true));
-    let checks = parsed["checks"].as_array().unwrap();
-    let names: Vec<&str> = checks.iter().filter_map(|c| c["check"].as_str()).collect();
-    assert!(names.contains(&"Legacy server/DB checks"));
-    assert!(names.contains(&"Notification access (notif-watch)"));
-    assert!(!names.contains(&"Cache.db"));
-    assert!(!names.contains(&"Saved credentials"));
-    assert!(!names.contains(&"REST API token"));
-    assert!(!names.contains(&"Local DB (SQLCipher)"));
-}
-
-#[test]
-fn auth_status_json_outputs_valid_json() {
-    let home = tempfile::tempdir().unwrap();
-    let output = cmd()
-        .env("HOME", home.path())
-        .args(["--json", "auth-status"])
-        .output()
-        .unwrap();
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let parsed: serde_json::Value =
-        serde_json::from_str(&stdout).expect("auth-status --json output should be valid JSON");
-    assert!(
-        parsed.get("consecutive_failures").is_some(),
-        "auth-status --json output should have 'consecutive_failures' key"
-    );
-    assert!(
-        parsed.get("path").is_some(),
-        "auth-status --json output should have 'path' key"
-    );
-}
-
-#[test]
-fn cache_stats_json_outputs_valid_json() {
-    let home = tempfile::tempdir().unwrap();
-    let output = cmd()
-        .env("HOME", home.path())
-        .args(["--json", "cache-stats"])
-        .output()
-        .unwrap();
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let parsed: serde_json::Value =
-        serde_json::from_str(&stdout).expect("cache-stats --json output should be valid JSON");
-    assert!(
-        parsed.get("total_messages").is_some(),
-        "cache-stats --json output should have 'total_messages' key"
-    );
-    assert!(
-        parsed.get("chats").is_some(),
-        "cache-stats --json output should have 'chats' key"
-    );
-    assert!(
-        parsed["chats"].is_array(),
-        "cache-stats --json 'chats' should be an array"
-    );
 }
 
 #[test]
@@ -598,31 +447,6 @@ fn no_signature_chats_covers_replies_and_proposals() {
 }
 
 #[test]
-fn a_chat_id_send_says_no_signature_chats_cannot_apply() {
-    let note = "matches chat names, not chat ids";
-    let home = home_with_config("[send]\nno_signature_chats = [\"Example Room\"]\n");
-    let send = |home: &tempfile::TempDir, args: &[&str]| {
-        cmd()
-            .env("HOME", home.path())
-            .args(args)
-            .args(["send", "123", "hello", "--dry-run", "--json"])
-            .assert()
-            .success()
-    };
-    send(&home, &[])
-        .stdout(predicate::str::contains(SIGNATURE))
-        .stderr(predicate::str::contains(note));
-    send(&home, &["--no-prefix"]).stderr(predicate::str::contains(note).not());
-    send(&home_with_config(""), &[]).stderr(predicate::str::contains(note).not());
-    // Only the watermark is added, which the list would keep anyway.
-    let off =
-        home_with_config("[send]\nsignature = \"\"\nno_signature_chats = [\"Example Room\"]\n");
-    send(&off, &[])
-        .stderr(predicate::str::contains(note).not())
-        .stderr(predicate::str::contains("signature: no, watermark: yes"));
-}
-
-#[test]
 fn an_empty_signature_turns_it_off_in_every_chat() {
     // The watermark has its own switch; listing a chat gives the same text.
     for (config, expected) in [
@@ -632,17 +456,85 @@ fn an_empty_signature_turns_it_off_in_every_chat() {
         let home = home_with_config(&format!(
             "[send]\n{config}no_signature_chats = [\"Example Room\"]\n"
         ));
-        for args in [
-            ["local-send", "Other Room", "hello", "--dry-run"],
-            ["send", "123", "hello", "--dry-run"],
-        ] {
-            let sent = json_run(&home, &args);
-            assert_eq!(sent["message"], expected);
-            assert_eq!(sent["signature"], false);
-            assert_eq!(sent["signature_reason"], "global_signature_off");
-        }
+        let sent = json_run(&home, &["local-send", "Other Room", "hello", "--dry-run"]);
+        assert_eq!(sent["message"], expected);
+        assert_eq!(sent["signature"], false);
+        assert_eq!(sent["signature_reason"], "global_signature_off");
         let listed = json_run(&home, &["local-send", "Example Room", "hello", "--dry-run"]);
         assert_eq!(listed["message"], expected);
         assert_eq!(listed["signature_reason"], "no_signature_chats");
+    }
+}
+
+#[test]
+fn removed_commands_name_their_replacement() {
+    // The old arguments and flags never hide the hint.
+    let output = cmd()
+        .args(["--unattended", "--allow-non-interactive-send"])
+        .args(["send", "123", "hello", "-y", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let error: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(error["error"]["code"], "command_removed");
+    assert_eq!(error["error"]["disposition"]["delivery"], "not_delivered");
+    assert_eq!(
+        error["error"]["message"],
+        "`send` was removed. Use `openkakao-cli local-send \"<chat name>\" \"<message>\"`."
+    );
+
+    for (args, hint) in [
+        (&["local-read", "123"][..], "ax-read"),
+        (&["watch", "--help"], "notif-watch"),
+        (&["doctor", "--loco"], "no replacement"),
+        (&["members", "123"], "no replacement"),
+    ] {
+        cmd()
+            .args(args)
+            .assert()
+            .code(1)
+            .stdout("")
+            .stderr(predicate::str::contains(hint));
+    }
+}
+
+#[test]
+fn a_config_with_removed_settings_still_works_and_doctor_lists_them() {
+    let home = home_with_config(
+        "[mode]\nunattended = true\n\
+         [send]\nallow_non_interactive = true\nsignature = \"-- bot\"\nwatermark = false\n\
+         [watch]\nallow_side_effects = true\ndefault_max_reconnect = 5\n\
+         [auth]\nprefer_relogin = true\nauto_renew = true\npassword_cmd = \"x\"\nemail_cmd = \"x\"\n\
+         [safety]\nallow_loco_write = true\nmin_unattended_send_interval_secs = 10\n\
+         allow_ax_send = true\nallowed_send_chats = [\"Example Room\"]\n",
+    );
+    let sent = json_run(&home, &["local-send", "Example Room", "hello", "--dry-run"]);
+    assert_eq!(sent["message"], "hello\n\n-- bot");
+
+    let output = cmd()
+        .env("HOME", home.path())
+        .env("OPENKAKAO_SKIP_LIVE_AX", "1")
+        .args(["--json", "doctor", "--ax-only"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["ax_only"], true);
+    let removed = report["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|check| check["check"] == "Removed settings")
+        .expect("doctor should list the settings it ignores");
+    assert_eq!(removed["status"], "warn");
+    let detail = removed["detail"].as_str().unwrap();
+    for key in [
+        "[auth]",
+        "allow_loco_write",
+        "min_unattended_send_interval_secs",
+        "allow_non_interactive",
+        "default_max_reconnect",
+    ] {
+        assert!(detail.contains(key), "{key} missing: {detail}");
     }
 }

@@ -11,8 +11,8 @@ pub struct LocalSendOptions {
     pub json: bool,
 }
 
-/// Send a message via AX automation (drives the real KakaoTalk window) —
-/// no LOCO/REST session and no local SQLCipher DB access required. Both the
+/// Send a message via AX automation (drives the real KakaoTalk window).
+/// Both the
 /// chat lookup and the post-send delivery check happen entirely through the
 /// Accessibility tree. See `src/ax_send.rs` for the mechanism.
 pub fn cmd_local_send(opts: LocalSendOptions) -> Result<()> {

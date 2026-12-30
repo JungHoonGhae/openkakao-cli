@@ -3,8 +3,8 @@
 //! notifications and emits them through the shared watch sinks. Works with the
 //! KakaoTalk window closed, minimized, or on another Space, and self-sent
 //! messages never appear (a message you send posts no notification). No server
-//! contact (no ban risk), no SQLCipher decryption, no login — a read-only read
-//! of a plaintext local SQLite file.
+//! contact and no login: a read-only read of a plaintext SQLite file that macOS
+//! keeps, not one of KakaoTalk's.
 //!
 //! Limits (structural — see docs): muted/notifications-off chats and the chat
 //! you are currently focused on post no notification, so they are not seen; the
@@ -145,7 +145,7 @@ pub fn build_event(m: &NotifMessage) -> WatchMessageEvent {
         log_id: m.msg_id,
         author_id: 0,
         author_nickname: String::new(),
-        // 1 = text, 2 = has attachment (mirrors the LOCO message_type convention
+        // 1 = text, 2 = has attachment (the message_type convention
         // closely enough for hook filtering).
         message_type: if m.attachment_path.is_empty() { 1 } else { 2 },
         message: m.body.clone(),
@@ -621,10 +621,8 @@ pub fn cmd_notif_watch(options: NotifWatchOptions) -> Result<()> {
         webhook_headers,
         webhook_signing_secret: options.webhook_signing_secret.clone(),
         webhook_format: options.webhook_format,
-        chat_ids: vec![],
         chat_names: options.hook_chats.clone(),
         keywords: options.hook_keywords.clone(),
-        message_types: vec![],
         fail_fast: options.fail_fast,
         min_hook_interval_secs: options.min_hook_interval_secs,
         min_webhook_interval_secs: options.min_webhook_interval_secs,
@@ -751,10 +749,8 @@ mod tests {
             webhook_headers: vec![],
             webhook_signing_secret: None,
             webhook_format: WebhookFormat::Raw,
-            chat_ids: vec![],
             chat_names: vec![],
             keywords: vec![],
-            message_types: vec![],
             fail_fast: false,
             min_hook_interval_secs: 0,
             min_webhook_interval_secs: 0,
