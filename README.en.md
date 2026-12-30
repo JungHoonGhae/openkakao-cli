@@ -7,9 +7,10 @@
 
 [한국어](README.md) · **English**
 
-# Let your AI agent handle KakaoTalk,<br>from unread chats to replies
+# Let your AI agent<br>handle your KakaoTalk
 
-It uses the KakaoTalk Mac app you are already signed in to, and reads, sends and tidies up while you keep working.<br>
+A command-line tool for the KakaoTalk Mac app you are already signed in to.<br>
+It reads, sends and tidies up while you keep working.<br>
 Every message it sends is read back from the screen.
 
 <a href="#getting-started"><img src="assets/readme/button-install-en.svg" alt="Install" height="40"></a>
@@ -28,7 +29,7 @@ Every message it sends is read back from the screen.
 
 ## Why openkakao
 
-A command-line tool for the KakaoTalk Mac app. Use it in one of three ways:
+One tool, three ways to use it:
 
 - **By hand.** Read chats, send files and search old messages from the terminal.
 - **Through an AI agent.** Say "sum up my unread KakaoTalk messages" and Claude Code or Codex runs the commands.
