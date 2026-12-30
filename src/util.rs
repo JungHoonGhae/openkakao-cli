@@ -5,14 +5,16 @@ use anyhow::Result;
 use chrono::{Datelike, Local, TimeZone};
 use owo_colors::OwoColorize;
 
+use crate::config::SendConfig;
 use crate::model::ChatMember;
 
 pub static NO_COLOR: AtomicBool = AtomicBool::new(false);
 pub static QUARANTINE_OUTPUT: AtomicBool = AtomicBool::new(false);
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-/// Appended under every outgoing message unless `--no-prefix` or
-/// `[send] signature = ""`; `[send] signature` replaces the text.
+/// Appended under every outgoing message unless `--no-prefix`,
+/// `[send] signature = ""` or a `[send] no_signature_chats` entry;
+/// `[send] signature` replaces the text.
 pub const DEFAULT_SIGNATURE: &str = "⌞ₛₑₙₜ ᵥᵢₐ ₒₚₑₙₖₐₖₐₒ";
 
 pub fn color_enabled() -> bool {
@@ -43,6 +45,59 @@ pub fn format_outgoing_message(message: &str, signature: Option<&str>, watermark
         text.push_str(WATERMARK);
     }
     text
+}
+
+/// A message as it goes out, and why it is (not) signed.
+pub struct Outgoing {
+    pub text: String,
+    pub signature: bool,
+    pub watermark: bool,
+    /// `no_prefix_flag`, `no_signature_chats`, `send_config` (no signature
+    /// because of `[send] signature`/`default_prefix`) or `default`.
+    pub reason: &'static str,
+}
+
+impl Outgoing {
+    /// The one place that decides signature and watermark. `chat` is the
+    /// target's display name, `None` when the command only has a chat id.
+    pub fn new(message: &str, send: &SendConfig, no_prefix: bool, chat: Option<&str>) -> Self {
+        let listed =
+            chat.is_some_and(|chat| crate::ax_send::is_allowlisted(&send.no_signature_chats, chat));
+        let as_given = no_prefix || listed;
+        let signature = (!as_given && send.default_prefix != Some(false))
+            .then(|| send.signature.as_deref().unwrap_or(DEFAULT_SIGNATURE))
+            .filter(|signature| !signature.trim().is_empty());
+        let watermark = !as_given && send.watermark != Some(false);
+        Self {
+            text: format_outgoing_message(message, signature, watermark),
+            signature: signature.is_some(),
+            watermark,
+            reason: match (no_prefix, listed, signature) {
+                (true, ..) => "no_prefix_flag",
+                (_, true, _) => "no_signature_chats",
+                (.., None) => "send_config",
+                _ => "default",
+            },
+        }
+    }
+
+    /// The `--dry-run` line on stderr.
+    pub fn print_preview(&self) {
+        let yes_no = |on| if on { "yes" } else { "no" };
+        eprintln!(
+            "[dry-run] signature: {}, watermark: {} ({})",
+            yes_no(self.signature),
+            yes_no(self.watermark),
+            self.reason
+        );
+    }
+
+    /// Adds the signature decision to a `--dry-run` JSON object.
+    pub fn add_to_json(&self, preview: &mut serde_json::Value) {
+        preview["signature"] = self.signature.into();
+        preview["watermark"] = self.watermark.into();
+        preview["signature_reason"] = self.reason.into();
+    }
 }
 
 pub fn print_section_title(title: &str) {

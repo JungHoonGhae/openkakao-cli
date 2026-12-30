@@ -12,6 +12,11 @@
 # Include bot prefix in outgoing messages (default: true)
 # default_prefix = true
 
+# Chats (exact display names) whose messages go out exactly as given, as with
+# --no-prefix: no signature line and no invisible watermark. Applies to
+# local-send, local-reply and safe-send propose.
+# no_signature_chats = ["Example Room"]
+
 [watch]
 # Allow watch side effects (read receipts, hooks, webhooks) without prompts
 # allow_side_effects = false

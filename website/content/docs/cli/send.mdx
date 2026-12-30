@@ -36,7 +36,7 @@ If you use `-y`, you must also allow unattended send behavior:
 
 Unattended sends are rate-limited by `safety.min_unattended_send_interval_secs` so a bad wrapper cannot burst messages immediately.
 
-Messages end with the signature line `⌞ₛₑₙₜ ᵥᵢₐ ₒₚₑₙₖₐₖₐₒ` by default (`[send] signature` changes it). Use the global `--no-prefix` flag to drop it:
+Messages end with the signature line `⌞ₛₑₙₜ ᵥᵢₐ ₒₚₑₙₖₐₖₐₒ` by default (`[send] signature` changes it). Use the global `--no-prefix` flag to drop it (`[send] no_signature_chats` matches chat names, so it does not apply to these chat-id commands):
 
 ```bash
 openkakao-cli --unattended --allow-non-interactive-send --no-prefix send <chat_id> "raw message" -y

@@ -1,11 +1,11 @@
 use anyhow::Result;
 
 use crate::ax_send;
-use crate::util::{confirm, escape_terminal_text, truncate, validate_outbound_message};
+use crate::util::{confirm, escape_terminal_text, truncate, validate_outbound_message, Outgoing};
 
 pub struct LocalSendOptions {
     pub chat_name: String,
-    pub message: String,
+    pub message: Outgoing,
     pub skip_confirm: bool,
     pub dry_run: bool,
     pub json: bool,
@@ -18,11 +18,12 @@ pub struct LocalSendOptions {
 pub fn cmd_local_send(opts: LocalSendOptions) -> Result<()> {
     let LocalSendOptions {
         ref chat_name,
-        ref message,
+        message: ref outgoing,
         skip_confirm,
         dry_run,
         json,
     } = opts;
+    let message = &outgoing.text;
     validate_outbound_message(message)?;
 
     if dry_run {
@@ -31,13 +32,16 @@ pub fn cmd_local_send(opts: LocalSendOptions) -> Result<()> {
             escape_terminal_text(chat_name),
             escape_terminal_text(&truncate(message, 80))
         );
+        outgoing.print_preview();
         if json {
-            crate::util::output_json(&serde_json::json!({
+            let mut preview = serde_json::json!({
                 "dry_run": true,
                 "action": "local_send",
                 "chat_name": chat_name,
                 "message": message,
-            }))?;
+            });
+            outgoing.add_to_json(&mut preview);
+            crate::util::output_json(&preview)?;
         }
         return Ok(());
     }

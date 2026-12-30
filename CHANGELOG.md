@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **`[send] no_signature_chats = ["Example Room"]`** sends messages to the listed chats exactly as given, as `--no-prefix` does: no signature line and no invisible watermark. It applies to `local-send`, `local-reply` and `safe-send propose`, and matches the exact chat name like `allowed_send_chats`. `send`, `send-me` and `edit` know only a chat id, so the list cannot apply there; they print a note and still take `--no-prefix`. Without the watermark, `ax-read --json` reports `via_openkakao: false` for these messages and `style` can take them as the user's own.
+- `--dry-run` of the commands that add a signature shows whether the signature and the watermark are added and why; with `--json`, in the new fields `signature`, `watermark` and `signature_reason` (`no_prefix_flag`, `no_signature_chats`, `send_config` or `default`). Existing fields are unchanged.
+
 ## [1.19.7] - 2026-12-30
 
 ### Fixed

@@ -109,6 +109,17 @@ Both checks are skipped for `--dry-run`, so you can preview against any chat nam
 
 `ax-read` has no equivalent gate — it only reads what's already rendered on screen, so there's nothing to protect against beyond the exact-match/ambiguity check all three commands share.
 
+## Chats without a signature
+
+Text sent with `local-send`, `local-reply` or `safe-send propose` ends with a signature line and an invisible watermark. `--no-prefix` drops both for one command. To drop them in certain chats whichever tool sends, list the exact chat names:
+
+```toml
+[send]
+no_signature_chats = ["Example Room"]
+```
+
+`--dry-run --json` shows the result in `signature`, `watermark` and `signature_reason`. Without the watermark, `ax-read --json` reports `via_openkakao: false` for these messages, and `style` can take them as your own writing.
+
 ## When to use this vs local DB vs LOCO
 
 | Scenario | Recommended |

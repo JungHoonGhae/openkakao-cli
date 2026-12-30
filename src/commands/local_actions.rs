@@ -4,7 +4,7 @@
 use anyhow::Result;
 
 use crate::ax_send::{self, BubbleTarget};
-use crate::util::{confirm, escape_terminal_text, truncate, validate_outbound_message};
+use crate::util::{confirm, escape_terminal_text, truncate, validate_outbound_message, Outgoing};
 
 pub struct BubbleActionOptions {
     pub chat_name: String,
@@ -28,6 +28,7 @@ fn describe(target: &BubbleTarget) -> String {
 fn run(
     action: &str,
     opts: BubbleActionOptions,
+    outgoing: Option<&Outgoing>,
     perform: impl Fn(&str, &BubbleTarget, &str, bool) -> Result<ax_send::BubbleAction>,
 ) -> Result<()> {
     validate_outbound_message(&opts.text)?;
@@ -48,15 +49,23 @@ fn run(
         }
     }
     let done = perform(&opts.chat_name, &opts.target, &opts.text, opts.dry_run)?;
+    let previewed = outgoing.filter(|_| opts.dry_run);
+    if let Some(outgoing) = previewed {
+        outgoing.print_preview();
+    }
     if opts.json {
-        crate::util::output_json(&serde_json::json!({
+        let mut result = serde_json::json!({
             "dry_run": opts.dry_run,
             "action": format!("local_{action}"),
             "chat_name": opts.chat_name,
             "target": { "text": done.target_text, "outgoing": done.target_outgoing },
             "text": opts.text,
             "status": if opts.dry_run { "previewed" } else { "verified" },
-        }))?;
+        });
+        if let Some(outgoing) = previewed {
+            outgoing.add_to_json(&mut result);
+        }
+        crate::util::output_json(&result)?;
     } else if opts.dry_run {
         eprintln!(
             "[dry-run] Would {action} in \"{}\" targeting {} bubble: {}",
@@ -74,21 +83,20 @@ fn run(
     Ok(())
 }
 
-pub fn cmd_local_reply(opts: BubbleActionOptions) -> Result<()> {
-    run("reply", opts, |chat, target, text, dry_run| {
-        ax_send::reply_via_ax(chat, target, text, dry_run)
-    })
+/// `outgoing` is what `opts.text` came from, for the `--dry-run` preview.
+pub fn cmd_local_reply(opts: BubbleActionOptions, outgoing: &Outgoing) -> Result<()> {
+    run("reply", opts, Some(outgoing), ax_send::reply_via_ax)
 }
 
 /// `local-react`: `text` is the reaction's name (사랑, 엄지척, 체크, ...).
 pub fn cmd_local_react(opts: BubbleActionOptions) -> Result<()> {
-    run("react", opts, |chat, target, reaction, dry_run| {
+    run("react", opts, None, |chat, target, reaction, dry_run| {
         ax_send::react_via_ax(chat, target, reaction, dry_run)
     })
 }
 
 pub fn cmd_local_edit(opts: BubbleActionOptions) -> Result<()> {
-    run("edit", opts, |chat, target, text, dry_run| {
+    run("edit", opts, None, |chat, target, text, dry_run| {
         let BubbleTarget::Text(old) = target else {
             anyhow::bail!("local-edit needs --match \"<old text>\"");
         };
