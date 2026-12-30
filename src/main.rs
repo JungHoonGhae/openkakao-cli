@@ -31,7 +31,7 @@ use crate::auth_flow::{set_auth_policy, AuthPolicy};
 use crate::commands::read::ReadCommandOptions;
 use crate::commands::watch::{WatchOptions, WebhookFormat};
 use crate::config::load_config;
-use crate::util::{format_outgoing_message, NO_COLOR, VERSION};
+use crate::util::{Outgoing, NO_COLOR, VERSION};
 
 #[derive(Parser, Debug)]
 #[command(name = "openkakao-cli")]
@@ -64,7 +64,7 @@ struct Cli {
         long,
         global = true,
         alias = "no-signature",
-        help = "Send the text exactly as given: no '⌞ₛₑₙₜ ᵥᵢₐ ₒₚₑₙₖₐₖₐₒ' line ([send] signature) and no invisible watermark"
+        help = "Send the text exactly as given: no '⌞ₛₑₙₜ ᵥᵢₐ ₒₚₑₙₖₐₖₐₒ' line ([send] signature) and no invisible watermark. In the config, [send] no_signature_chats = [\"exact chat name\"] drops only the line in those chats, signature = \"\" only the line in every chat, and watermark = false the watermark"
     )]
     no_prefix: bool,
     #[arg(
@@ -1162,16 +1162,20 @@ fn run(cli: Cli) -> Result<()> {
     let min_webhook_interval_secs = config.safety.min_webhook_interval_secs.unwrap_or(2);
     let hook_timeout_secs = config.safety.hook_timeout_secs.unwrap_or(20);
     let webhook_timeout_secs = config.safety.webhook_timeout_secs.unwrap_or(10);
-    let signature = (!cli.no_prefix && config.send.default_prefix != Some(false)).then(|| {
-        config
-            .send
-            .signature
-            .clone()
-            .unwrap_or_else(|| util::DEFAULT_SIGNATURE.to_string())
-    });
-    let signature = signature.as_deref();
-    // --no-prefix sends the text exactly as given: no signature, no watermark.
-    let watermark = !cli.no_prefix && config.send.watermark != Some(false);
+    let no_prefix = cli.no_prefix;
+    let outgoing = |message: &str, chat_name: &str| {
+        Outgoing::new(message, &config.send, no_prefix, Some(chat_name))
+    };
+    let outgoing_by_chat_id = |message: &str| {
+        let out = Outgoing::new(message, &config.send, no_prefix, None);
+        if !config.send.no_signature_chats.is_empty() && out.signature {
+            eprintln!(
+                "Note: [send] no_signature_chats matches chat names, not chat ids; \
+                 use --no-prefix to drop the signature (and the watermark)."
+            );
+        }
+        out
+    };
 
     // Respect NO_COLOR env var (https://no-color.org/) and --no-color flag
     if cli.no_color || std::env::var("NO_COLOR").is_ok() || json {
@@ -1302,26 +1306,29 @@ fn run(cli: Cli) -> Result<()> {
             yes,
             dry_run,
         } => {
-            let msg = format_outgoing_message(&message, signature, watermark);
+            let out = outgoing_by_chat_id(&message);
             if dry_run {
                 eprintln!(
                     "[dry-run] Would send to chat {}: \"{}\"",
                     chat_id,
-                    util::truncate(&msg, 80)
+                    util::truncate(&out.text, 80)
                 );
+                out.print_preview();
                 if json {
-                    util::output_json(&serde_json::json!({
+                    let mut preview = serde_json::json!({
                         "dry_run": true,
                         "action": "send",
                         "chat_id": chat_id,
-                        "message": msg,
-                    }))?;
+                        "message": out.text,
+                    });
+                    out.add_to_json(&mut preview);
+                    util::output_json(&preview)?;
                 }
             } else {
                 require_loco_write(&config)?;
                 commands::send::cmd_send(commands::send::SendOptions {
                     chat_id,
-                    message: msg,
+                    message: out.text,
                     force,
                     skip_confirm: yes,
                     unattended,
@@ -1341,26 +1348,29 @@ fn run(cli: Cli) -> Result<()> {
             let memo_id = reader
                 .find_memo_chat_id()?
                 .context("Could not find memo chat (나와의 채팅) in local database")?;
-            let msg = format_outgoing_message(&message, signature, watermark);
+            let out = outgoing_by_chat_id(&message);
             if dry_run {
                 eprintln!(
                     "[dry-run] Would send to memo chat {}: \"{}\"",
                     memo_id,
-                    util::truncate(&msg, 80)
+                    util::truncate(&out.text, 80)
                 );
+                out.print_preview();
                 if json {
-                    util::output_json(&serde_json::json!({
+                    let mut preview = serde_json::json!({
                         "dry_run": true,
                         "action": "send_me",
                         "chat_id": memo_id,
-                        "message": msg,
-                    }))?;
+                        "message": out.text,
+                    });
+                    out.add_to_json(&mut preview);
+                    util::output_json(&preview)?;
                 }
             } else {
                 require_loco_write(&config)?;
                 commands::send::cmd_send(commands::send::SendOptions {
                     chat_id: memo_id,
-                    message: msg,
+                    message: out.text,
                     force: false,
                     skip_confirm: yes,
                     unattended,
@@ -1498,25 +1508,28 @@ fn run(cli: Cli) -> Result<()> {
             yes,
             dry_run,
         } => {
-            let msg = format_outgoing_message(&message, signature, watermark);
+            let out = outgoing_by_chat_id(&message);
             if dry_run {
                 eprintln!(
                     "[dry-run] Would edit message {} in chat {}: \"{}\"",
                     log_id,
                     chat_id,
-                    util::truncate(&msg, 80)
+                    util::truncate(&out.text, 80)
                 );
+                out.print_preview();
                 if json {
-                    util::output_json(&serde_json::json!({
-                        "dry_run": true, "action": "edit", "chat_id": chat_id, "log_id": log_id, "message": msg,
-                    }))?;
+                    let mut preview = serde_json::json!({
+                        "dry_run": true, "action": "edit", "chat_id": chat_id, "log_id": log_id, "message": out.text,
+                    });
+                    out.add_to_json(&mut preview);
+                    util::output_json(&preview)?;
                 }
             } else {
                 require_loco_write(&config)?;
                 commands::send::cmd_edit(commands::send::EditOptions {
                     chat_id,
                     log_id,
-                    message: msg,
+                    message: out.text,
                     force,
                     skip_confirm: yes,
                     unattended,
@@ -1786,14 +1799,14 @@ fn run(cli: Cli) -> Result<()> {
             yes,
             dry_run,
         } => {
-            let msg = format_outgoing_message(&message, signature, watermark);
+            let out = outgoing(&message, &chat_name);
             if !dry_run {
                 require_ax_send(&config)?;
                 warn_if_not_allowlisted(&config, &chat_name);
             }
             commands::local_send::cmd_local_send(commands::local_send::LocalSendOptions {
                 chat_name,
-                message: msg,
+                message: out,
                 skip_confirm: yes,
                 dry_run,
                 json,
@@ -1836,15 +1849,17 @@ fn run(cli: Cli) -> Result<()> {
                 Some(text) if !to_last => ax_send::BubbleTarget::Text(text),
                 _ => ax_send::BubbleTarget::Last,
             };
+            let out = outgoing(&message, &chat_name);
             commands::local_actions::cmd_local_reply(
                 commands::local_actions::BubbleActionOptions {
                     chat_name,
                     target,
-                    text: format_outgoing_message(&message, signature, watermark),
+                    text: out.text.clone(),
                     skip_confirm: yes,
                     dry_run,
                     json,
                 },
+                &out,
             )?
         }
         Commands::LocalEdit {
@@ -2088,7 +2103,7 @@ fn run(cli: Cli) -> Result<()> {
                 reply_log_id,
                 idempotency_key,
             } => {
-                let message = format_outgoing_message(&message, signature, watermark);
+                let message = outgoing(&message, &chat_name).text;
                 commands::safe_send::cmd_propose(commands::safe_send::ProposeOptions {
                     chat_name,
                     message,
@@ -2335,7 +2350,7 @@ mod tests {
         WatchHookConfig, WatchMessageEvent,
     };
     use crate::loco_helpers::should_retry_loco_probe_error;
-    use crate::util::{require_permission, validate_outbound_message};
+    use crate::util::{format_outgoing_message, require_permission, validate_outbound_message};
 
     #[test]
     fn outgoing_messages_end_with_the_signature_line() {

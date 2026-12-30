@@ -41,7 +41,7 @@ openkakao-cli doctor --ax-only --chat "<chat name>"          # read-only: AX & n
 | React to a message | `openkakao-cli local-react "<chat>" --match "<exact text>" --reaction 사랑 -y` | reactions: 사랑, 엄지척, 체크, 웃음, 놀라움, 슬픔, 축하해, 박수, 기도, 손하트, … Same approval as a send. KakaoTalk does not show whose reactions a bubble has, and pressing one you already gave takes it back: on a bubble that already has reactions the result is `delivery_uncertain`; never press again without looking. |
 | Rename a chat | `openkakao-cli local-rename-chat "<chat>" "<new name>" -y` | the name only this account sees; device-owner authentication; never to an `allowed_send_chats` name. |
 | The user's tone | `openkakao-cli style "<chat>" --json` | see "Writing like the user" below. |
-| Send text | `openkakao-cli local-send "<chat>" "<text>" -y --json` | ~0.4 s, verified by the new bubble. Newlines: `$'첫줄\n둘째줄'` (one bubble). Ends with the signature line `⌞ₛₑₙₜ ᵥᵢₐ ₒₚₑₙₖₐₖₐₒ` (`[send] signature` changes it; `--no-prefix` drops it, only when the user asks for that) and an invisible watermark; `ax-read --json` marks such messages `via_openkakao` and `--match` ignores the watermark. A message KakaoTalk folds behind 전체보기 (over 500 UTF-16 units) is still verified. |
+| Send text | `openkakao-cli local-send "<chat>" "<text>" -y --json` | ~0.4 s, verified by the new bubble. Newlines: `$'첫줄\n둘째줄'` (one bubble). Ends with the signature line `⌞ₛₑₙₜ ᵥᵢₐ ₒₚₑₙₖₐₖₐₒ` (`[send] signature` changes it; `--no-prefix` drops it, only when the user asks for that; for chats the user never wants signed, see "Chats without a signature") and an invisible watermark; `ax-read --json` marks such messages `via_openkakao` and `--match` ignores the watermark. A message KakaoTalk folds behind 전체보기 (over 500 UTF-16 units) is still verified. |
 | Send any file | `openkakao-cli local-send-file "<chat>" <path> -y --json` | docx, xlsx, pdf, zip, txt, images; up to `[ax] max_file_mb` (300). `sent` only once KakaoTalk finished the upload (the bubble shows 공유). A file outside the top level of Desktop/Documents/Downloads is hard-linked into `~/Downloads` and removed after the upload. |
 | Send a photo | `openkakao-cli local-send-photo "<chat>" <image> -y --json` | same path with image checks (50 MiB); ~2 s plus the upload. |
 | Reply to a message | `openkakao-cli local-reply "<chat>" "<text>" --to-last -y` or `--match "<exact bubble text>"` | experimental; needs the bubble's whole text; duplicates refuse. The default for answering someone: see "Answering a message" below. |
@@ -56,6 +56,29 @@ openkakao-cli doctor --ax-only --chat "<chat name>"          # read-only: AX & n
 | KakaoTalk logged out | `openkakao-cli ax-login --account <id>` | password from the keychain item `openkakao.kakaotalk`; never retry `login_rejected`. |
 
 Chats are matched by their **exact display name** (the window title). The memo chat is titled with the user's own display name, not "나와의 채팅". Two open windows with the same title refuse.
+
+## Chats without a signature
+
+When the user wants no signature, set it once in `~/.config/openkakao/config.toml` instead of passing `--no-prefix` on every send. In every chat:
+
+```toml
+[send]
+signature = ""       # no signature line
+watermark = false    # no invisible watermark either; leave it out to keep the watermark
+```
+
+In certain chats only (1.20.0+):
+
+```toml
+[send]
+no_signature_chats = ["Example Room"]
+```
+
+- Any one of `--no-prefix`, the global setting or a listed chat is enough to drop the signature.
+- Exact chat names, compared like `allowed_send_chats`; several chats with the same name all match. It covers `local-send`, `local-reply` and `safe-send propose` (the text is fixed when proposed, so an earlier proposal keeps its signature). `local-edit`, files and photos never add one.
+- Listing a chat drops only the signature line. The watermark stays, so `ax-read --json` still shows `via_openkakao: true` and `style` still leaves these messages out. Only `--no-prefix` and `watermark = false` drop the watermark.
+- `local-send "<chat>" "<text>" --dry-run --json` shows `signature`, `watermark` and `signature_reason` (`no_prefix_flag`, `no_signature_chats`, `global_signature_off` or `default`).
+- Change these settings only when the user asks for it.
 
 ## Writing like the user
 

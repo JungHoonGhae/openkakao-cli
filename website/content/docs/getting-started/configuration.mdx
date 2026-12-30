@@ -52,6 +52,7 @@ unattended = true
 allow_non_interactive = true
 default_prefix = true
 signature = "⌞ₛₑₙₜ ᵥᵢₐ ₒₚₑₙₖₐₖₐₒ"   # "" drops it
+no_signature_chats = ["Example Room"]   # no signature line in these chats
 
 [watch]
 allow_side_effects = true
@@ -81,7 +82,9 @@ allowed_send_chats = []
 | `mode.unattended` | bool | declare that this environment may run without interactive confirmation |
 | `send.allow_non_interactive` | bool | allow `send -y`, `send-file -y`, and `send-photo -y` |
 | `send.default_prefix` | bool | `false` drops the signature line under outgoing messages |
-| `send.signature` | string | the line appended under outgoing messages (default `⌞ₛₑₙₜ ᵥᵢₐ ₒₚₑₙₖₐₖₐₒ`; `""` drops it) |
+| `send.signature` | string | the line appended under outgoing messages (default `⌞ₛₑₙₜ ᵥᵢₐ ₒₚₑₙₖₐₖₐₒ`; `""` drops it in every chat; the watermark stays unless `send.watermark = false`) |
+| `send.watermark` | bool | `false` drops the invisible watermark that marks tool-sent messages (default `true`) |
+| `send.no_signature_chats` | string array | exact KakaoTalk display names whose messages carry no signature line (the watermark stays): `local-send`, `local-reply`, `safe-send propose`. Not applied to `send`, `send-me` and `edit`, which only know a chat id. The signature is dropped when any one of `--no-prefix`, the global setting (`signature = ""` or `default_prefix = false`) or this list applies |
 | `watch.allow_side_effects` | bool | allow read receipts, local hooks, and webhooks in watch mode |
 | `watch.default_max_reconnect` | int | override the default reconnect count for `watch` |
 | `auth.prefer_relogin` | bool | choose whether relogin or renew runs first during recovery |

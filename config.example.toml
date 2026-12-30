@@ -12,6 +12,17 @@
 # Include bot prefix in outgoing messages (default: true)
 # default_prefix = true
 
+# The signature line under outgoing messages; "" turns it off in every chat.
+# signature = ""
+
+# The invisible watermark that marks tool-sent messages (default: true).
+# watermark = true
+
+# Chats (exact display names) whose messages carry no signature line; the
+# invisible watermark stays. Applies to local-send, local-reply and safe-send
+# propose.
+# no_signature_chats = ["Example Room"]
+
 [watch]
 # Allow watch side effects (read receipts, hooks, webhooks) without prompts
 # allow_side_effects = false

@@ -210,7 +210,7 @@ Then try asking:
 - **No guessing.** When several chats share a name, it stops. A half-written draft in the composer is never cleared without your say.
 - **No second send.** It never retries on its own, even when it could not confirm a message, so a message never goes out twice.
 - **What cannot be undone is stricter.** Leaving a chat needs Touch ID. Only channels can be blocked, never a person.
-- **It leaves a mark.** Messages sent by the tool end with a small signature line and an invisible watermark. You can send without the signature if you prefer.
+- **It leaves a mark.** Messages sent by the tool end with a small signature line and an invisible watermark. You can send without the signature if you prefer: turn it off in the config for every chat (`signature = ""`) or for chosen chats (`no_signature_chats`).
 
 The option that skips the Touch ID check works only where a person allowed it in the config file.
 

@@ -466,3 +466,183 @@ fn local_send_photo_flags_unlisted_chats_and_stops_at_confirmation() {
         .stdout(predicate::str::contains("Cancelled."))
         .stderr(predicate::str::contains("Direct AX photo send review"));
 }
+
+const SIGNATURE: &str = "⌞ₛₑₙₜ ᵥᵢₐ ₒₚₑₙₖₐₖₐₒ";
+const WATERMARK: &str = "\u{200B}\u{2063}\u{200B}";
+
+/// A temporary HOME whose openkakao config is `config`.
+fn home_with_config(config: &str) -> tempfile::TempDir {
+    let home = tempfile::tempdir().unwrap();
+    let config_dir = home.path().join(".config").join("openkakao");
+    std::fs::create_dir_all(&config_dir).unwrap();
+    std::fs::write(config_dir.join("config.toml"), config).unwrap();
+    home
+}
+
+/// Stdout of a successful `--json` run, parsed.
+fn json_run(home: &tempfile::TempDir, args: &[&str]) -> serde_json::Value {
+    let output = cmd()
+        .env("HOME", home.path())
+        .arg("--json")
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{args:?} failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn no_signature_chats_drops_only_the_signature_for_the_exact_name_only() {
+    let home = home_with_config("[send]\nno_signature_chats = [\"Example Room\"]\n");
+    let listed = json_run(&home, &["local-send", "Example Room", "hello", "--dry-run"]);
+    assert_eq!(listed["message"], format!("hello{WATERMARK}"));
+    assert_eq!(listed["signature"], false);
+    assert_eq!(listed["watermark"], true);
+    assert_eq!(listed["signature_reason"], "no_signature_chats");
+
+    for other in [
+        "Example Room 2",
+        "Example",
+        "example room",
+        " Example Room",
+        "Other Room",
+    ] {
+        let sent = json_run(&home, &["local-send", other, "hello", "--dry-run"]);
+        assert_eq!(
+            sent["message"],
+            format!("hello\n\n{SIGNATURE}{WATERMARK}"),
+            "{other:?}"
+        );
+        assert_eq!(sent["signature"], true);
+        assert_eq!(sent["watermark"], true);
+        assert_eq!(sent["signature_reason"], "default");
+    }
+}
+
+#[test]
+fn no_prefix_wins_with_and_without_no_signature_chats() {
+    for config in ["", "[send]\nno_signature_chats = [\"Example Room\"]\n"] {
+        let home = home_with_config(config);
+        for chat in ["Example Room", "Other Room"] {
+            let sent = json_run(
+                &home,
+                &["--no-prefix", "local-send", chat, "hello", "--dry-run"],
+            );
+            assert_eq!(sent["message"], "hello");
+            assert_eq!(sent["signature_reason"], "no_prefix_flag");
+        }
+    }
+}
+
+#[test]
+fn existing_send_settings_keep_working_without_no_signature_chats() {
+    for (config, message, reason) in [
+        ("", format!("hello\n\n{SIGNATURE}{WATERMARK}"), "default"),
+        (
+            "[send]\ndefault_prefix = false\n",
+            format!("hello{WATERMARK}"),
+            "global_signature_off",
+        ),
+        (
+            "[send]\nsignature = \"\"\nwatermark = false\n",
+            "hello".to_string(),
+            "global_signature_off",
+        ),
+        (
+            "[send]\nsignature = \"-- bot\"\nwatermark = false\n",
+            "hello\n\n-- bot".to_string(),
+            "default",
+        ),
+    ] {
+        let home = home_with_config(config);
+        let sent = json_run(&home, &["local-send", "Example Room", "hello", "--dry-run"]);
+        assert_eq!(sent["message"], message, "{config:?}");
+        assert_eq!(sent["signature_reason"], reason, "{config:?}");
+    }
+}
+
+#[test]
+fn no_signature_chats_covers_replies_and_proposals() {
+    let home = home_with_config(
+        "[safety]\nallow_ax_send = true\n[send]\nno_signature_chats = [\"Example Room\"]\n",
+    );
+    for (chat, signed) in [("Example Room", false), ("Other Room", true)] {
+        let intent = json_run(&home, &["safe-send", "propose", chat, "hello"]);
+        let expected = if signed {
+            format!("hello\n\n{SIGNATURE}{WATERMARK}")
+        } else {
+            format!("hello{WATERMARK}")
+        };
+        assert_eq!(intent["message"], expected);
+
+        // Declined at the review, so it never reaches AX automation.
+        let review = cmd()
+            .env("HOME", home.path())
+            .args(["local-reply", chat, "hello", "--to-last"])
+            .write_stdin("n\n")
+            .assert()
+            .success()
+            .stdout(predicate::str::contains("Cancelled."));
+        let stderr = String::from_utf8_lossy(&review.get_output().stderr).to_string();
+        assert_eq!(
+            stderr.contains(&format!("text:   \"hello{WATERMARK}\"\n")),
+            !signed,
+            "{stderr}"
+        );
+        assert_eq!(stderr.contains(SIGNATURE), signed, "{stderr}");
+    }
+}
+
+#[test]
+fn a_chat_id_send_says_no_signature_chats_cannot_apply() {
+    let note = "matches chat names, not chat ids";
+    let home = home_with_config("[send]\nno_signature_chats = [\"Example Room\"]\n");
+    let send = |home: &tempfile::TempDir, args: &[&str]| {
+        cmd()
+            .env("HOME", home.path())
+            .args(args)
+            .args(["send", "123", "hello", "--dry-run", "--json"])
+            .assert()
+            .success()
+    };
+    send(&home, &[])
+        .stdout(predicate::str::contains(SIGNATURE))
+        .stderr(predicate::str::contains(note));
+    send(&home, &["--no-prefix"]).stderr(predicate::str::contains(note).not());
+    send(&home_with_config(""), &[]).stderr(predicate::str::contains(note).not());
+    // Only the watermark is added, which the list would keep anyway.
+    let off =
+        home_with_config("[send]\nsignature = \"\"\nno_signature_chats = [\"Example Room\"]\n");
+    send(&off, &[])
+        .stderr(predicate::str::contains(note).not())
+        .stderr(predicate::str::contains("signature: no, watermark: yes"));
+}
+
+#[test]
+fn an_empty_signature_turns_it_off_in_every_chat() {
+    // The watermark has its own switch; listing a chat gives the same text.
+    for (config, expected) in [
+        ("signature = \"\"\n", format!("hello{WATERMARK}")),
+        ("signature = \"\"\nwatermark = false\n", "hello".to_string()),
+    ] {
+        let home = home_with_config(&format!(
+            "[send]\n{config}no_signature_chats = [\"Example Room\"]\n"
+        ));
+        for args in [
+            ["local-send", "Other Room", "hello", "--dry-run"],
+            ["send", "123", "hello", "--dry-run"],
+        ] {
+            let sent = json_run(&home, &args);
+            assert_eq!(sent["message"], expected);
+            assert_eq!(sent["signature"], false);
+            assert_eq!(sent["signature_reason"], "global_signature_off");
+        }
+        let listed = json_run(&home, &["local-send", "Example Room", "hello", "--dry-run"]);
+        assert_eq!(listed["message"], expected);
+        assert_eq!(listed["signature_reason"], "no_signature_chats");
+    }
+}
