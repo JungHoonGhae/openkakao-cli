@@ -7,10 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `ax-chats`, `ax-chats --unread` and `ax-watch` ask KakaoTalk for a third as much per chat-list row, so a list with hundreds of chats is less likely to run out of time while the window is on another desktop. They request only the four attributes they use instead of eleven, skip what is not a chat (columns, anything below a text), and no longer read the whole friends list first when that tab was showing. The output is unchanged.
+- When KakaoTalk still answers too slowly, they fail with the new error code `chat_list_timeout` and what to do, instead of `unclassified`. A row KakaoTalk did not answer for in time is now this error too; it used to be left out silently.
+
+## [2.0.0] - 2026-12-30
+
 **BREAKING: everything that logged in to Kakao's servers or opened KakaoTalk's database is gone.** openkakao-cli now works only through the official KakaoTalk app (Accessibility) and macOS Notification Center. Most of the removed commands had stopped working on recent KakaoTalk builds.
 
 ### Removed
-- These commands. Running one prints its replacement and exits 1; with `--json`, the error code is `command_removed`.
+- 51 commands. Running one prints its replacement and exits 1; with `--json`, the error code is `command_removed`.
 
   | Removed | Use instead |
   |---|---|
@@ -28,19 +34,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   | `friends`, `profile` | `ax-friends`, `ax-friend` |
   | `me`, `members`, `settings`, `profiles`, `profile-hints`, `keywords`, `scrap`, `favorite`, `unfavorite`, `hide`, `unhide`, `download`, `probe`, `loco-probe`, `loco-members`, `loco-blocked`, `local-schema`, `cache-stats`, `watch-cache` | none |
 
-  The replacements take a chat's exact display name, not a chat id.
-- These settings: `[auth]`, `[send] allow_non_interactive`, `[watch] default_max_reconnect`, `[safety] allow_loco_write` and `[safety] min_unattended_send_interval_secs`. A config that still has them loads as before; `doctor` lists the ones it ignores.
-- `doctor --json` no longer has `recovery_state`, nor the checks for the login, the servers and the database.
-- The protocol, database-key and credential-storage documents, and the `watch` LaunchAgent example.
-
-### Changed
-- `--allow-non-interactive-send` and `doctor --ax-only` are accepted and do nothing.
-
-### Fixed
-- `ax-chats`, `ax-chats --unread` and `ax-watch` ask KakaoTalk for a third as much per chat-list row, so a list with hundreds of chats is less likely to run out of time while the window is on another desktop. They request only the four attributes they use instead of eleven, skip what is not a chat (columns, anything below a text), and no longer read the whole friends list first when that tab was showing. The output is unchanged.
-- When KakaoTalk still answers too slowly, they fail with the new error code `chat_list_timeout` and what to do, instead of `unclassified`. A row KakaoTalk did not answer for in time is now this error too; it used to be left out silently.
-
 ### Upgrading
+
+#### If you have scripts
+
+- Replace the removed commands with the ones in the table above. The replacements take a chat's exact display name, not a chat id.
+- The JSON of a replacement has its own fields. Check each command's `--json` output before you parse it.
+- Sending needs `[safety] allow_ax_send = true`. A chat that is not in `allowed_send_chats` asks for Touch ID or the login password. `openkakao-cli init` sets both up.
+- KakaoTalk must be running and signed in on the same Mac, and reading or sending needs the chat's window open or `--open-if-needed`, which marks the chat as read.
+- `doctor --json` no longer has `recovery_state`.
+
+#### Old files on your Mac
+
 Old files stay on your Mac; openkakao-cli neither reads nor deletes them. Check them, then delete what you do not need:
 
 1. If you installed the old `watch` LaunchAgent, unload it first, or macOS keeps restarting it: `launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.openkakao.watch.plist`. Then delete that file, `~/.config/openkakao/openkakao-watch-wrapper.sh`, and its logs `~/Library/Logs/openkakao/watch.stdout.log` and `watch.stderr.log`, which can hold message text.
@@ -52,6 +57,20 @@ Old files stay on your Mac; openkakao-cli neither reads nor deletes them. Check 
 3. `download` and `watch --download-media` saved attachments under `downloads/<chat id>/` in the folder they ran in.
 
 Keep the rest of `~/.config/openkakao/`: `config.toml`, `state.json`, `safe_send_outbox.db`, `receive_inbox.db` and `style/` are in use.
+
+### Also removed
+- These settings: `[auth]`, `[send] allow_non_interactive`, `[watch] default_max_reconnect`, `[safety] allow_loco_write` and `[safety] min_unattended_send_interval_secs`. A config that still has them loads as before; `doctor` lists the ones it ignores.
+- `doctor --json` no longer has `recovery_state`, nor the checks for the login, the servers and the database.
+- The protocol, database-key and credential-storage documents, and the `watch` LaunchAgent example.
+
+### Changed
+- `--allow-non-interactive-send` and `doctor --ax-only` are accepted and do nothing.
+
+### Known issues
+- `ax-chats` and `ax-chats --unread` can fail when KakaoTalk's window is on another desktop and there are hundreds of chats: reading the list passes the 30-second limit. 1.20.0 has the same problem.
+
+### Notes
+- Compared with 1.20.0 on a live KakaoTalk, read-only: `ax-read`, `ax-friends`, `local-send --dry-run` and `local-reply --dry-run` gave the same results. Real sends, edits and deletes were not run for this release.
 
 ## [1.20.0] - 2026-12-30
 

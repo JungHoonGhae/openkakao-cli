@@ -9,8 +9,11 @@ description: Install OpenKakao CLI on macOS.
 
 ```bash
 brew tap JungHoonGhae/openkakao
+brew trust --formula junghoonghae/openkakao/openkakao-cli
 brew install openkakao-cli
 ```
+
+`brew trust` is required since Homebrew 7.
 
 Upgrade later with:
 

@@ -5,11 +5,17 @@ description: Release notes for OpenKakao.
 
 # Changelog
 
-<Callout type="warn" title="Unreleased: a breaking change">
-Commands that logged in to Kakao's servers or opened KakaoTalk's database are removed. Running one prints what to use instead. The replacements and the old files you can delete are in [`CHANGELOG.md`](https://github.com/JungHoonGhae/openkakao-cli/blob/main/CHANGELOG.md). Older entries below describe the tool as it was then.
-</Callout>
-
 This page highlights major releases. Every release, including v1.5 through v1.10, is in [`CHANGELOG.md`](https://github.com/JungHoonGhae/openkakao-cli/blob/main/CHANGELOG.md).
+
+## v2.0.0
+
+**Everything goes through the official KakaoTalk app now.**
+
+- **Breaking:** 51 commands that logged in to Kakao's servers or opened KakaoTalk's database are removed, such as `login`, `send`, `read`, `chats` and `watch`. Running one prints what to use instead.
+- The replacements take a chat's exact display name, not a chat id.
+- Old login tokens and message copies stay on your Mac. [`CHANGELOG.md`](https://github.com/JungHoonGhae/openkakao-cli/blob/main/CHANGELOG.md) lists every replacement, what to change in scripts, and how to delete the old files.
+
+Older entries below describe the tool as it was then.
 
 ## v1.18.0
 
