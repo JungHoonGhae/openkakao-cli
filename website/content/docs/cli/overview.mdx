@@ -1,167 +1,78 @@
 ---
 title: CLI Overview
-description: Global options and command structure.
+description: Global options and commands.
 ---
 
-import { BellRing, MessageSquareText, Settings2, ShieldCheck } from 'lucide-react';
+`openkakao-cli` drives the official KakaoTalk app through macOS Accessibility and reads incoming messages from Notification Center. It never connects to Kakao's servers and never opens KakaoTalk's database.
 
-## Introduction
-
-`openkakao-cli` is organized around a small set of transport and automation surfaces rather than one giant command tree you need to memorize at once.
-
-The practical split is simple:
-
-<Cards>
-  <Card icon={<MessageSquareText />} title="REST reads">
-    Lightweight, cache-backed reads and account checks when you want cheap, simple commands.
-  </Card>
-  <Card icon={<BellRing />} title="LOCO workflows">
-    Real chat operations such as full reads, sending, watch mode, and media flows.
-  </Card>
-  <Card icon={<ShieldCheck />} title="Policy flags">
-    Unattended mode and `allow-*` flags keep risky behavior explicit instead of hidden.
-  </Card>
-  <Card icon={<Settings2 />} title="Persistent config">
-    Repeated operator policy can live in `config.toml` while concrete targets stay on the CLI.
-  </Card>
-</Cards>
-
-<Callout title="Learn the boundary, not just the names">
-  The fastest way to navigate the CLI is to understand when you want a cheap REST read, when you need LOCO, and when automation policy should stay explicit.
-</Callout>
-
-## Usage
+Chats are named by their **exact display name**, as shown in KakaoTalk.
 
 ```bash
 openkakao-cli [OPTIONS] <COMMAND>
 ```
 
-## Global Options
+## Read
+
+| Command | Description |
+|---------|-------------|
+| `ax-chats` | List chats with unread count, members, time and preview; `--unread` keeps chats with unread messages |
+| `ax-read <chat>` | Read the messages shown in a chat window |
+| `ax-export <chat>` | Save a chat's whole history as CSV, through KakaoTalk's own export |
+| `ax-search <chat> <query>` | Search a chat's whole history |
+| `ax-friends [query]` | Find friends; `--birthdays` lists birthdays around today |
+| `ax-friend <name>` | Show or set a friend's memo and the name you see for them |
+| [`notif-watch`](/docs/cli/watch) | Print each incoming message, or pass it to a hook |
+| [`ax-watch`](/docs/cli/watch) | Notice a rise in unread counts |
+
+## Write
+
+These need `allow_ax_send = true`. A chat that is not in `allowed_send_chats` also needs Touch ID or the Mac's login password. See [Sending and reading](/docs/cli/local-send#safety).
+
+| Command | Description |
+|---------|-------------|
+| [`local-send <chat> <text>`](/docs/cli/local-send) | Send a message |
+| `local-send-file <chat> <file>` | Send a file of any type |
+| `local-send-photo <chat> <image>` | Send a photo |
+| `local-reply <chat> <text>` | Reply to one message (experimental) |
+| `local-edit <chat> --match <old> <new>` | Edit your own message (experimental) |
+| `local-delete <chat> --match <text>` | Delete one message (experimental) |
+| `local-react <chat> --match <text>` | React to one message (experimental) |
+| `local-mark-read <chat>...` | Mark chats as read without opening them |
+| `local-rename-chat <chat> <name>` | Change the name you see for a chat |
+| `local-leave-chat <chat>...` | Leave chats; this cannot be undone |
+| `safe-send propose/list/approve/cancel` | Let a tool propose a message and a person approve it |
+
+## Set up
+
+| Command | Description |
+|---------|-------------|
+| `init` | First setup: checks, approved chats, agent skill |
+| [`doctor`](/docs/cli/diagnostics) | Check that everything is ready |
+| `ax-login` | Sign a signed-out KakaoTalk app back in, with the password from your keychain |
+| `style <chat>` | Keep samples of how you write in one chat, on this Mac only |
+| `ax-capture` | Save a redacted snapshot of KakaoTalk's window structure, for bug reports |
+| `completions <shell>` | Shell completions |
+
+`openkakao-cli <command> --help` lists every option.
+
+## Global options
 
 | Flag | Description |
 |------|-------------|
 | `--json` | Output as JSON |
-| `--no-color` | Disable colored output |
+| `--open-if-needed` | Open the chat first if it has no window (marks it as read) |
+| `--pick <N>` | With `--open-if-needed`, choose among chats with the same name |
+| `--discard-draft` | Clear a draft left in the chat before sending |
+| `--no-prefix` | Send without the signature line and the watermark |
 | `--unattended` | Declare non-interactive operation |
-| `--allow-non-interactive-send` | Allow `send -y` and file send `-y` in unattended mode |
-| `--allow-watch-side-effects` | Allow watch read receipts, hooks, and webhooks in unattended mode |
-| `--no-prefix` | Don't append the `⌞ₛₑₙₜ ᵥᵢₐ ₒₚₑₙₖₐₖₐₒ` signature line (`[send] signature`) to outgoing messages |
-| `--dangerously-skip-allowlist` | AX: act in a chat outside `[safety] allowed_send_chats` without device-owner authentication; needs `[safety] allow_skip_allowlist = true` |
-| `--completion-promise` | Print `[DONE]` to stdout after successful command completion |
-| `--version` | Show version |
-| `--help` | Show help |
+| `--allow-watch-side-effects` | With `--unattended`, allow hooks and webhooks |
+| `--dangerously-skip-allowlist` | Write to a chat outside `allowed_send_chats` without authentication; needs `allow_skip_allowlist = true` |
+| `--quarantine-output` | Wrap other people's text in boundary tags, for AI agents |
+| `--completion-promise` | Print `[DONE]` after success |
+| `--no-color` | Disable colors; `NO_COLOR` works too |
 
-The `NO_COLOR` environment variable is also respected per [no-color.org](https://no-color.org/).
+Settings that should last go into [Configuration](/docs/getting-started/configuration).
 
-Persistent policy can be stored in [Configuration](/docs/getting-started/configuration). Transport choice guidance lives in [REST vs LOCO](/docs/getting-started/transport-boundary).
+## Removed commands
 
-## High-Level Command Groups
-
-<Cards>
-  <Card title="Authentication" href="/docs/getting-started/authentication">
-    Login extraction, relogin, renewal, and token validation.
-  </Card>
-  <Card title="Message reads" href="/docs/cli/message">
-    `read`, `read --rest`, `search`, and `export` for message history and retrieval.
-  </Card>
-  <Card title="Real-time watch" href="/docs/cli/watch">
-    Event-driven monitoring with reconnect handling, hooks, and webhooks.
-  </Card>
-  <Card title="Operator tooling" href="/docs/security/trust-model">
-    Diagnostics, policy flags, and trust boundary considerations around live automation.
-  </Card>
-</Cards>
-
-## Commands
-
-### Authentication
-| Command | Description |
-|---------|-------------|
-| `auth` | Verify token validity |
-| `login --save` | Extract credentials from KakaoTalk |
-| `relogin` | Refresh token via login.json |
-| `renew` | Renew token via refresh_token |
-
-### AX Automation (Login-free)
-| Command | Description |
-|---------|-------------|
-| `local-send <chat_name> <msg>` | Send a real message by driving the KakaoTalk UI directly (requires `allow_ax_send`; a chat outside `allowed_send_chats` needs Touch ID/password; supports `--dry-run`) |
-| `local-send-photo <chat_name> <file>` | Send one validated image (JPEG/PNG/GIF/WebP/HEIF, max 50 MiB) through the same AX path and KakaoTalk's native file picker (same config gates, supports `--dry-run`) |
-| `safe-send propose/list/approve/cancel` | Persist an AX send proposal for human review; approval requires an interactive terminal and the proposal code, plus macOS device-owner authentication for a chat outside `allowed_send_chats` |
-| `ax-read <chat_name>` | Read the most recently visible messages in a chat via the same UI-scraping mechanism |
-| `ax-watch` | Poll the visible chat list for unread-count increases and dispatch hooks/webhooks |
-| `notif-watch` | Read KakaoTalk notifications from Notification Center without a Kakao server session or visible KakaoTalk window |
-
-### Local Database (currently unreliable)
-| Command | Description |
-|---------|-------------|
-| `local-chats` | List chats from local KakaoTalk DB (no server contact; key derivation is stale on current builds) |
-| `local-read <chat_id>` | Read messages from local DB |
-| `local-search <query>` | Search messages in local DB |
-| `local-schema` | Show local DB schema |
-
-### Chat & Messages
-| Command | Description |
-|---------|-------------|
-| `chats` | List chat rooms |
-| `chats --rest` | Force cache-backed REST chat list |
-| `read <chat_id>` | Read messages (LOCO by default) |
-| `read <chat_id> --rest` | Force cache-backed REST read |
-| `members <chat_id>` | List members (LOCO by default) |
-| `members <chat_id> --rest` | Force REST member list |
-| `search <chat_id> <query>` | Search messages |
-| `export <chat_id>` | Export messages (JSON/CSV/TXT) |
-| `unread` | List unread chats |
-| `loco-chats` | Hidden legacy compatibility command |
-| `loco-read <chat_id>` | Legacy compatibility command |
-| `chatinfo <chat_id>` | Chat room details (LOCO) |
-| `loco-members <chat_id>` | Hidden legacy compatibility command |
-| `loco-chatinfo <chat_id>` | Hidden legacy compatibility command |
-| `send <chat_id> <msg>` | Send text message (requires `allow_loco_write`, supports `--dry-run`) |
-| `send --me <msg>` | Send to memo chat (나와의 채팅) |
-| `send-file <chat_id> <file>` | Send file (photo/video/doc) (supports `--dry-run`) |
-| `send-photo <chat_id> <file>` | Send photo (alias for send-file) (supports `--dry-run`) |
-| `edit <chat_id> <log_id> <msg>` | Edit a message via REWRITE (macOS: -203) (supports `--dry-run`) |
-| `delete <chat_id> <log_id>` | Delete a message via DELETEMSG (supports `--dry-run`) |
-| `mark-read <chat_id> <log_id>` | Mark messages as read up to logId |
-| `react <chat_id> <log_id>` | Add reaction to a message (type=1 = like) (supports `--dry-run`) |
-| `watch` | Watch real-time messages |
-| `download <chat_id> <log_id>` | Download media attachment |
-| `loco-blocked` | Inspect LOCO block/hidden-style members |
-
-### Friends & Profile
-| Command | Description |
-|---------|-------------|
-| `friends` | List friends |
-| `profile <user_id>` | Friend profile |
-| `me` | Your profile |
-| `settings` | Account settings |
-| `profiles` | Multi-profile list |
-
-### Utilities
-| Command | Description |
-|---------|-------------|
-| `doctor` | Diagnostics |
-| `doctor --loco` | Test LOCO booking and connectivity |
-| `loco-test` | Hidden legacy compatibility command |
-| `probe <method>` | Raw LOCO probe |
-| `loco-probe <method>` | Hidden legacy compatibility command |
-| `scrap <url>` | Link preview (OG tags) |
-| `completions <shell>` | Shell completions |
-
-## Where to Start
-
-<Cards>
-  <Card title="Getting Started" href="/docs/getting-started/quickstart">
-    Install, authenticate, and read your first chat.
-  </Card>
-  <Card title="read" href="/docs/cli/message">
-    Choose the right message path before you build exports or automation.
-  </Card>
-  <Card title="watch" href="/docs/cli/watch">
-    Move into event-driven workflows once the read path is already solid.
-  </Card>
-  <Card title="Configuration" href="/docs/getting-started/configuration">
-    Persist unattended and recovery policy for long-running jobs.
-  </Card>
-</Cards>
+Commands that logged in to Kakao's servers or opened KakaoTalk's database, such as `login`, `send`, `read`, `chats`, `watch` and `local-read`, are gone. Running one prints what to use instead. The full list is in the [changelog](https://github.com/JungHoonGhae/openkakao-cli/blob/main/CHANGELOG.md).

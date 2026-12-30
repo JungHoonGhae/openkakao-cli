@@ -1,6 +1,6 @@
 {
   "title": "Security",
-  "description": "Trust model, credential handling, and safe usage boundaries",
+  "description": "Trust model, stored data, and safe usage boundaries",
   "icon": "ShieldCheck",
   "root": true,
   "pages": [

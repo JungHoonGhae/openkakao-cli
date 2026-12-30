@@ -1,4 +1,4 @@
 {
   "title": "OpenKakao",
-  "pages": ["index", "overview", "getting-started", "security", "automation", "cli", "protocol"]
+  "pages": ["index", "overview", "getting-started", "security", "automation", "cli"]
 }

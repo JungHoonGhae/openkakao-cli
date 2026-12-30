@@ -22,7 +22,7 @@ run() { # name, then the command
   end=$(now)
   echo "$version,$date,$name,$((end - start))" | tee -a "$csv"
 }
-flags=(--json --no-prefix --unattended --allow-non-interactive-send)
+flags=(--json --no-prefix)
 text="openkakao bench $(date +%s)"
 run ax-read "$bin" --json ax-read "$chat" -n 20
 run ax-read-expand "$bin" --json ax-read "$chat" -n 20 --expand

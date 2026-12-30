@@ -10,8 +10,8 @@ This is a natural fit if you already use terminal-first agent tooling. The impor
 ## Low-risk pattern: local summarization
 
 ```bash
-openkakao-cli read <chat_id> -n 50 --json | \
-  jq -r '.[] | "\(.author): \(.message)"' | \
+openkakao-cli ax-read "Example Room" -n 50 --json | \
+  jq -r '.messages[] | "\(.sender): \(.text)"' | \
   llm "Summarize this conversation in 3 bullet points"
 ```
 
@@ -21,7 +21,7 @@ This is the cleanest starting point when the LLM runs locally or inside a truste
 
 A common operator flow looks like this:
 
-1. `watch` or scheduled read gathers new messages
+1. `notif-watch` or a scheduled read gathers new messages
 2. a model labels urgency, topic, or owner
 3. the result is stored locally or sent to another system
 4. a human decides whether anything should be sent back to KakaoTalk
@@ -35,7 +35,7 @@ Useful inputs:
 - unread chats as triage items
 - recent conversation slices as context windows
 - message events as triggers
-- contact and chat metadata for routing
+- chat names and unread counts for routing
 
 ## Privacy boundary
 

@@ -6,7 +6,6 @@ import { useId, type ReactNode } from 'react';
 function getSection(slug?: string): string | undefined {
   if (!slug) return;
   if (slug === 'cli') return 'cli';
-  if (slug === 'protocol') return 'protocol';
   if (slug === 'security') return 'security';
   if (slug === 'automation') return 'automation';
   if (slug === 'getting-started') return 'getting-started';

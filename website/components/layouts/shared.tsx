@@ -54,7 +54,7 @@ export const linkItems: LinkItemType[] = [
                   <div className="mb-2 text-xs font-medium uppercase tracking-wide text-white/45">Getting Started</div>
                   <div className="mb-2 text-sm font-medium text-white">From local app state to usable workflows.</div>
                   <div className="grid gap-2 text-[11px] text-white/60">
-                    <div className="rounded-md border border-white/8 bg-white/4 px-2 py-1.5">Install and authenticate</div>
+                    <div className="rounded-md border border-white/8 bg-white/4 px-2 py-1.5">Install and set up</div>
                     <div className="rounded-md border border-white/8 bg-white/4 px-2 py-1.5">Read recent chats as JSON</div>
                     <div className="rounded-md border border-white/8 bg-white/4 px-2 py-1.5">Watch events with local hooks</div>
                   </div>
@@ -71,7 +71,7 @@ export const linkItems: LinkItemType[] = [
             <Book className="bg-fd-primary text-fd-primary-foreground p-1 mb-2 rounded-md" />
             <p className="font-medium">Getting Started</p>
             <p className="text-fd-muted-foreground text-sm">
-              Install, authenticate, and read your first chat.
+              Install, set up, and read your first chat.
             </p>
           </NavbarMenuLink>
 

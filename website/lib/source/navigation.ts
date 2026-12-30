@@ -11,7 +11,6 @@ export function getSection(path: string | undefined) {
       security: 'security',
       automation: 'automation',
       cli: 'cli',
-      protocol: 'protocol',
     }[dir] ?? 'overview'
   );
 }

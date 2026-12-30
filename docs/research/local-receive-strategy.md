@@ -6,8 +6,8 @@ for this research.
 
 ## Question
 
-What is the most complete receive path openkakao-cli can implement without a
-LOCO/REST login or server contact, and where are the unavoidable gaps?
+What is the most complete receive path openkakao-cli can implement without
+contacting Kakao's servers, and where are the unavoidable gaps?
 
 Here, **login-free** means that openkakao-cli does not establish its own Kakao
 server session. KakaoTalk itself still has to be installed, signed in, and able
@@ -33,8 +33,7 @@ lossless source:
    notification replay into duplicates.
 
 This can materially improve the current implementation, but **100% lossless or
-exactly-once receive is impossible** without a Kakao-supported receive API or a
-readable authoritative message database.
+exactly-once receive is impossible** without a Kakao-supported receive API.
 
 ## Feasibility matrix
 
@@ -46,7 +45,6 @@ readable authoritative message database.
 | `AXObserver` on KakaoTalk elements | Public API, but event support depends on the observed app/element | Low-latency wake-up while the target PID and AX elements exist; no replay | **Trigger, not source of truth** |
 | AX message-bubble diffing | Public AX reads; KakaoTalk hierarchy is app-version-specific | Can cover already-open chats where unread stays zero; only rendered bubbles | **Tier 2 complement** |
 | Distributed notifications | Public cooperative IPC | Useful only if KakaoTalk explicitly posts a known event; delivery may be delayed/dropped | **Not a receive path today** |
-| Local SQLCipher message DB | Would be authoritative if readable | Current KakaoTalk builds keep the key behind an unresolved encrypted store | **Current NO-GO**; see [DB research](db-key-derivation.md) |
 | `launchd` `KeepAlive` | Public process supervision | Restarts the watcher, but does not retain missed events or guarantee no restart gap | **Supervisor only** |
 
 ## 1. Cross-app notification subscription: no public API
@@ -286,5 +284,3 @@ degraded.
    tree shapes, so private-schema drift fails visibly.
 
 Do not invest in distributed-notification guessing or claim exactly-once semantics.
-Revisit the local SQLCipher DB only if a safe, versioned key-recovery path becomes
-available; that is the only identified local source that could become authoritative.

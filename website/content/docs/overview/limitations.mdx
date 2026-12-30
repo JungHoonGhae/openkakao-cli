@@ -11,41 +11,29 @@ OpenKakao is intentionally narrow. If you ignore its boundaries, you will get br
 
 - macOS only
 - depends on the KakaoTalk desktop app being installed and logged in
-- some flows rely on local app cache and runtime state
+- a send, a reply or `ax-read` needs the chat's window, or `--open-if-needed`
 - source builds require a recent Rust toolchain
 
 ## Product limits
 
-- unofficial and reverse engineered
-- no guarantee that Kakao server or client changes will remain compatible
+- unofficial
+- a KakaoTalk update can move a button or a label and break a command until openkakao-cli is updated
 - not designed for multi-user SaaS usage or account farming
 - not a substitute for a supported enterprise integration
 
 ## Risk limits
 
-- credential extraction is sensitive by definition
 - outbound automation can look suspicious if overused
 - open chat activity carries higher restriction risk than private chats
 - frequent or unnatural behavior patterns are a bad idea even if technically possible
 
-## macOS LOCO protocol limits (dtype=2)
-
-Some LOCO commands are restricted on the macOS desktop client (dtype=2). These are server-enforced and cannot be worked around:
-
-| Command | Error | Workaround |
-|---------|-------|------------|
-| REWRITE (edit messages) | -203 | Not available on macOS. Only works on Android (dtype=1). |
-| GETMSGS (fetch messages) | -300 | Use SYNCMSG via `read` / `loco-read` instead. |
-| GETTRAILER | -203 | Not supported on macOS. |
-| ACTION type != 1 | -203 | Only reaction type 1 (like) works. Types 0, 2–16, 100 are blocked. |
-| DELETEMSG in MemoChat | Returns 0 | Server accepts the request but the message is not actually removed. |
-
 ## Operational limits
 
-- token refresh can fail when upstream behavior changes
-- watch mode depends on long-lived network stability
-- protocol notes are based on current reverse engineering and may age
-- media and upload flows can change independently of text messaging flows
+- chats are found by exact display name; two chats with the same name are refused unless you choose one with `--pick`
+- `ax-read` shows only what the window has rendered; `ax-export` and `ax-search` cover the whole history
+- `notif-watch` misses chats whose notifications are off and the chat you are looking at
+- mentions that notify someone and emoticons are not supported
+- attachments cannot be downloaded
 
 ## Documentation stance
 

@@ -3,7 +3,7 @@ title: Configuration
 description: Persistent CLI policy in ~/.config/openkakao/config.toml.
 ---
 
-import { Bot, RefreshCcw, Settings2, ShieldCheck } from 'lucide-react';
+import { Bot, Settings2, ShieldCheck } from 'lucide-react';
 
 ## Introduction
 
@@ -21,9 +21,6 @@ Use this for unattended services, launchd jobs, cron tasks, or any setup where y
   </Card>
   <Card icon={<Settings2 />} title="Reduce repeated flags">
     Store stable policy once and let one-off CLI flags override only what needs to change.
-  </Card>
-  <Card icon={<RefreshCcw />} title="Control recovery behavior">
-    Auth policy settings can change whether relogin or renewal is preferred during recovery.
   </Card>
   <Card icon={<Bot />} title="Make automation legible">
     A checked-in or documented config is easier to reason about than an opaque service command line.
@@ -49,28 +46,19 @@ Configuration is resolved in this order:
 unattended = true
 
 [send]
-allow_non_interactive = true
 default_prefix = true
 signature = "⌞ₛₑₙₜ ᵥᵢₐ ₒₚₑₙₖₐₖₐₒ"   # "" drops it
 no_signature_chats = ["Example Room"]   # no signature line in these chats
 
 [watch]
 allow_side_effects = true
-default_max_reconnect = 10
-
-[auth]
-prefer_relogin = true
-auto_renew = true
-password_cmd = "doppler secrets get KAKAO_PASSWORD -p oss-01 -c openkakao_dev --plain"
 
 [safety]
-min_unattended_send_interval_secs = 10
 min_hook_interval_secs = 2
 min_webhook_interval_secs = 2
 hook_timeout_secs = 20
 webhook_timeout_secs = 10
 allow_insecure_webhooks = false
-allow_loco_write = false
 allow_ax_send = false
 allowed_send_chats = []
 ```
@@ -80,23 +68,16 @@ allowed_send_chats = []
 | Key | Type | Purpose |
 |-----|------|---------|
 | `mode.unattended` | bool | declare that this environment may run without interactive confirmation |
-| `send.allow_non_interactive` | bool | allow `send -y`, `send-file -y`, and `send-photo -y` |
 | `send.default_prefix` | bool | `false` drops the signature line under outgoing messages |
 | `send.signature` | string | the line appended under outgoing messages (default `⌞ₛₑₙₜ ᵥᵢₐ ₒₚₑₙₖₐₖₐₒ`; `""` drops it in every chat; the watermark stays unless `send.watermark = false`) |
 | `send.watermark` | bool | `false` drops the invisible watermark that marks tool-sent messages (default `true`) |
-| `send.no_signature_chats` | string array | exact KakaoTalk display names whose messages carry no signature line (the watermark stays): `local-send`, `local-reply`, `safe-send propose`. Not applied to `send`, `send-me` and `edit`, which only know a chat id. The signature is dropped when any one of `--no-prefix`, the global setting (`signature = ""` or `default_prefix = false`) or this list applies |
-| `watch.allow_side_effects` | bool | allow read receipts, local hooks, and webhooks in watch mode |
-| `watch.default_max_reconnect` | int | override the default reconnect count for `watch` |
-| `auth.prefer_relogin` | bool | choose whether relogin or renew runs first during recovery |
-| `auth.auto_renew` | bool | allow or skip refresh-token renewal during recovery |
-| `auth.password_cmd` | string | shell command that prints the current Kakao password for relogin recovery |
-| `safety.min_unattended_send_interval_secs` | int | minimum spacing between unattended sends |
+| `send.no_signature_chats` | string array | exact KakaoTalk display names whose messages carry no signature line (the watermark stays): `local-send`, `local-reply`, `safe-send propose`. The signature is dropped when any one of `--no-prefix`, the global setting (`signature = ""` or `default_prefix = false`) or this list applies |
+| `watch.allow_side_effects` | bool | allow hooks and webhooks of `notif-watch` and `ax-watch` |
 | `safety.min_hook_interval_secs` | int | minimum spacing between local hook executions |
 | `safety.min_webhook_interval_secs` | int | minimum spacing between webhook deliveries |
 | `safety.hook_timeout_secs` | int | hard timeout for `--hook-cmd` |
 | `safety.webhook_timeout_secs` | int | HTTP timeout for webhook delivery |
 | `safety.allow_insecure_webhooks` | bool | allow non-HTTPS webhooks outside localhost |
-| `safety.allow_loco_write` | bool | enable LOCO write operations (send, delete, edit, react) — disabled by default for account safety |
 | `safety.allow_ax_send` | bool | enable real AX sends through `local-send`/`local-send-photo` or human-approved `safe-send` — disabled by default |
 | `safety.allowed_send_chats` | string array | exact KakaoTalk display names approved in advance: AX sends to them need no authentication, any other target needs macOS device-owner authentication |
 
@@ -107,71 +88,19 @@ allowed_send_chats = []
     Declares whether this environment may run without interactive confirmation.
   </Card>
   <Card title="send">
-    Governs non-interactive outbound operations and the default outgoing prefix behavior.
+    Governs the signature line and the watermark on outgoing messages.
   </Card>
   <Card title="watch">
-    Controls whether real-time hooks, webhooks, and read receipts are allowed unattended.
-  </Card>
-  <Card title="auth">
-    Determines how recovery should behave when credentials need to be refreshed or rebuilt.
+    Controls whether hooks and webhooks are allowed unattended.
   </Card>
   <Card title="safety">
-    Governs unattended send spacing, watch side-effect rate limits, timeouts, and webhook transport policy.
+    Governs AX sends and approved chats, hook and webhook rate limits, timeouts, and webhook transport policy.
   </Card>
 </Cards>
 
-## Auth Policy Examples
+## Settings that are no longer used
 
-### Conservative default
-
-```toml
-[auth]
-prefer_relogin = true
-auto_renew = true
-```
-
-This keeps the recovery ladder as:
-
-1. saved credentials
-2. relogin
-3. renew
-4. Cache.db extraction
-
-### Skip renewal
-
-```toml
-[auth]
-prefer_relogin = true
-auto_renew = false
-```
-
-Use this when renewal has become noisy or unreliable and you only want relogin plus fresh extraction.
-
-### Try renewal first
-
-```toml
-[auth]
-prefer_relogin = false
-auto_renew = true
-```
-
-Use this only when you have reason to believe refresh-token renewal is currently the cheaper recovery path in your environment.
-
-### Pull password from Doppler
-
-```toml
-[auth]
-prefer_relogin = true
-auto_renew = true
-password_cmd = "doppler secrets get KAKAO_PASSWORD -p oss-01 -c openkakao_dev --plain"
-```
-
-Use this when you want unattended relogin without storing the Kakao password in `config.toml` or `credentials.json`.
-The command is executed only when relogin needs a password. Precedence is:
-
-1. explicit `--password`
-2. `auth.password_cmd`
-3. cached `login.json` password
+`[auth]`, `send.allow_non_interactive`, `watch.default_max_reconnect`, `safety.allow_loco_write` and `safety.min_unattended_send_interval_secs` belonged to removed commands. A config that still has them loads normally, and `openkakao-cli doctor` lists them so you can delete them.
 
 <Callout type="warn" title="Config does not replace operator judgment">
   A persistent config makes automation more repeatable, not automatically safer. Broad unattended policy still needs a narrow workflow around it.
@@ -181,9 +110,8 @@ The command is executed only when relogin needs a password. Precedence is:
 
 These still belong on the command line:
 
-- `--force` for open chat operations
 - concrete destinations like `--webhook-url`
-- hook matchers like `--hook-chat-id`
+- hook matchers like `--hook-chat`
 
 Policy should persist. Targets should stay visible in the command being run.
 
@@ -200,12 +128,6 @@ Use those files for long-running macOS jobs instead of inventing a service wrapp
 ## Where to Go Next
 
 <Cards>
-  <Card title="Authentication" href="/docs/getting-started/authentication">
-    See how saved credentials, relogin, renewal, and extraction work together.
-  </Card>
-  <Card title="REST vs LOCO" href="/docs/getting-started/transport-boundary">
-    Decide which transport belongs in each workflow before you automate it.
-  </Card>
   <Card title="watch" href="/docs/cli/watch">
     Review the most policy-sensitive command surface before enabling hooks or webhooks.
   </Card>

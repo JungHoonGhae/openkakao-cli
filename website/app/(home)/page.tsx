@@ -55,15 +55,15 @@ const cardVariants = cva('rounded-2xl bg-origin-border p-6 text-sm shadow-lg', {
 const feedback = [
   {
     title: 'Read',
-    message: 'Read recent cache-backed messages fast, or switch to LOCO when the workflow needs the real history path.',
+    message: 'Read an open chat in a moment, or search its whole history through KakaoTalk’s own export.',
   },
   {
     title: 'Watch',
-    message: 'Move from polling to reconnect-aware real-time monitoring when latency starts to matter.',
+    message: 'Notice each new message from macOS Notification Center, even with the chat window closed.',
   },
   {
     title: 'Export',
-    message: 'Export selected message slices into JSON, SQLite, search indexes, and local tools you already control.',
+    message: 'Export selected chats into CSV, SQLite, search indexes, and local tools you already control.',
   },
   {
     title: 'Send carefully',
@@ -108,7 +108,7 @@ export default function Page() {
             Turn KakaoTalk into a <span className="font-medium text-brand">local workflow surface</span>.
           </p>
           <p className="mt-3 max-w-3xl text-base leading-7 text-fd-muted-foreground md:text-lg">
-            No login, 0.4 s per verified send, just the official app you are already signed in to.
+            0.4 s per verified send, just the official app you are already signed in to.
           </p>
         </div>
 
@@ -138,7 +138,7 @@ function InstallCta() {
             Install in minutes.
           </h2>
           <p className="mb-8 text-lg leading-8 text-white/70">
-            Install the CLI, grant Accessibility, and send your first verified message. No server login.
+            Install the CLI, grant Accessibility, and send your first verified message.
           </p>
           <div className="flex flex-wrap gap-3">
             <Link href="/docs/getting-started/quickstart" className={cn(buttonVariants(), 'bg-[#F1E57A] text-neutral-950 hover:bg-[#f5e98f]')}>
@@ -219,7 +219,7 @@ function Aesthetics() {
         <p className="mb-4">Move from guides to command reference to trust boundary without leaving the same shell.</p>
         <p className="mb-4">The structure follows official Fumadocs patterns, but the workflow model is now fully OpenKakao.</p>
         <CodeBlock
-          code={'openkakao-cli loco-chats\nopenkakao-cli loco-read <chat_id> -n 20 --json\nopenkakao-cli watch --chat-id <chat_id>'}
+          code={'openkakao-cli ax-chats --unread\nopenkakao-cli ax-read "Example Room" -n 20 --json\nopenkakao-cli --json notif-watch'}
           lang="bash"
           className="my-0"
         />
@@ -235,7 +235,7 @@ function AnybodyCanWrite() {
         operator: (
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
             <CodeBlock
-              code={'openkakao-cli unread --json\nopenkakao-cli loco-read <chat_id> -n 50 --json | jq .'}
+              code={'openkakao-cli ax-chats --unread --json\nopenkakao-cli ax-read "Example Room" -n 50 --json | jq .messages'}
               lang="bash"
             />
             <div className="max-lg:row-start-1">
@@ -255,7 +255,7 @@ function AnybodyCanWrite() {
         developer: (
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
             <CodeBlock
-              code={'openkakao-cli watch --hook-cmd ./handle-event.sh\nopenkakao-cli watch --webhook-url https://hooks.example.com/openkakao'}
+              code={'openkakao-cli notif-watch --hook-cmd ./handle-event.sh\nopenkakao-cli notif-watch --webhook-url https://hooks.example.com/openkakao'}
               lang="bash"
             />
             <div className="max-lg:row-start-1">
@@ -285,7 +285,7 @@ function AnybodyCanWrite() {
               <p>The project is useful because it stays close to the real app. That is also why the trust boundary has to stay explicit.</p>
               <ul className="mt-8 list-inside list-disc text-xs">
                 <li>Local-first by default</li>
-                <li>REST and LOCO documented separately</li>
+                <li>No contact with Kakao servers</li>
                 <li>Unattended mode is explicit</li>
                 <li>Outbound automation stays narrow</li>
               </ul>
@@ -314,7 +314,7 @@ function StoryCard() {
           </p>
           <div className="space-y-2.5">
             {[
-              ['Read locally', 'Start with message history and account state before any side effects.'],
+              ['Read locally', 'Start with message history before any side effects.'],
               ['Escalate carefully', 'Use webhooks only when the workflow truly needs to leave the machine.'],
             ].map(([title, copy]) => (
               <div key={title} className="rounded-lg border border-white/10 bg-white/4 p-3">
@@ -324,7 +324,7 @@ function StoryCard() {
             ))}
           </div>
           <div className="mt-4 rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-mono text-xs text-white/65">
-            openkakao-cli auth-status --json
+            openkakao-cli doctor --json
           </div>
         </div>
 
@@ -372,14 +372,14 @@ function ForEngineers() {
 
       <div className={cn(cardVariants(), 'relative z-2 flex flex-col overflow-hidden')}>
         <h3 className={cn(headingVariants({ variant: 'h3', className: 'mb-6' }))}>
-          Two transport surfaces, one CLI.
+          The official app, one CLI.
         </h3>
         <p className="mb-20">
-          REST stays cheap and cache-backed. LOCO handles real chat workflows, watch mode, and sending.
+          Accessibility reads and writes through the KakaoTalk app. Notification Center tells you what arrived.
         </p>
-        <div className="mt-auto flex w-fit flex-row gap-2 rounded-xl bg-brand p-2 text-brand-foreground">
-          <div className="rounded-lg bg-black/10 px-3 py-2 text-sm font-medium">REST</div>
-          <div className="rounded-lg bg-black/10 px-3 py-2 text-sm font-medium">LOCO</div>
+        <div className="mt-auto flex w-fit flex-row flex-wrap gap-2 rounded-xl bg-brand p-2 text-brand-foreground">
+          <div className="rounded-lg bg-black/10 px-3 py-2 text-sm font-medium">Accessibility</div>
+          <div className="rounded-lg bg-black/10 px-3 py-2 text-sm font-medium">Notifications</div>
           <div className="rounded-lg bg-black/10 px-3 py-2 text-sm font-medium">Hooks</div>
           <div className="rounded-lg bg-black/10 px-3 py-2 text-sm font-medium">Webhooks</div>
         </div>
@@ -391,13 +391,13 @@ function ForEngineers() {
           Composable primitives.
         </h3>
         <p className="mb-8">
-          The CLI stays intentionally small: read, watch, search, export, send, and auth recovery.
+          The CLI stays intentionally small: read, watch, search, export, and send.
         </p>
         <div className="mt-auto flex flex-col gap-2 @container mask-[linear-gradient(to_bottom,white,transparent)]">
           {[
-            { name: 'ax-read', description: 'Read an open chat in 0.2 s through Accessibility. No login.' },
-            { name: 'loco-read', description: 'Reliable history fetches for exports and automation.' },
-            { name: 'watch', description: 'Real-time monitoring with reconnect handling and narrow side effects.' },
+            { name: 'ax-read', description: 'Read an open chat in 0.2 s through Accessibility.' },
+            { name: 'ax-export', description: 'Back up a whole chat through KakaoTalk’s own export.' },
+            { name: 'notif-watch', description: 'Notice each new message and run a local hook.' },
             { name: 'local-send', description: 'Send to an allowlisted chat in 0.4 s, verified by its new bubble.' },
             { name: 'ax-login', description: 'Sign a signed-out KakaoTalk back in from the keychain.' },
           ].map((item) => (
@@ -427,9 +427,8 @@ function ForEngineers() {
           ))}
         </div>
         <CodeBlock
-          code={`openkakao-cli loco-read <chat_id> --all --json > history.json
-jq '.[] | {author, message}' history.json
-sqlite3 chat.db '.import history.json messages'`}
+          code={`openkakao-cli ax-export "Example Room" --output ./history.csv
+sqlite3 chat.db '.import --csv history.csv messages'`}
           lang="bash"
           className="my-0"
         />
@@ -441,7 +440,7 @@ sqlite3 chat.db '.import history.json messages'`}
           <p className="mb-2 border-b px-2 pb-2 font-medium text-neutral-500 dark:text-neutral-400">
             Local workflow
           </p>
-          {['Unread review', 'JSON export', 'Webhook receiver', 'Operator summary'].map((page) => (
+          {['Unread review', 'Chat export', 'Webhook receiver', 'Operator summary'].map((page) => (
             <div key={page} className="flex items-center gap-2 rounded-lg p-2 hover:bg-neutral-400/20">
               <FileIcon className="size-4 stroke-neutral-500 dark:stroke-neutral-400" />
               <span className="text-sm">{page}</span>
@@ -455,9 +454,9 @@ sqlite3 chat.db '.import history.json messages'`}
           <div className="border-b px-4 py-2 font-medium text-neutral-500 dark:text-neutral-400">
             CLI
           </div>
-          <pre className="overflow-auto p-4 text-base text-neutral-800 dark:text-neutral-400">{`openkakao-cli unread --json
-openkakao-cli watch --hook-cmd ./handle-event.sh
-openkakao-cli send <chat_id> "done"`}</pre>
+          <pre className="overflow-auto p-4 text-base text-neutral-800 dark:text-neutral-400">{`openkakao-cli ax-chats --unread --json
+openkakao-cli notif-watch --hook-cmd ./handle-event.sh
+openkakao-cli local-send "Example Room" "done"`}</pre>
         </div>
       </div>
 
@@ -493,7 +492,7 @@ openkakao-cli send <chat_id> "done"`}</pre>
               <div className="mb-3 rounded-lg border border-[#FEE500]/20 bg-[#FEE500]/10 px-3 py-2 text-sm font-medium text-[#FEE500]">
                 Getting Started
               </div>
-              {['Getting Started', 'Installation', 'Authentication', 'Configuration'].map((item, i) => (
+              {['Getting Started', 'Installation', 'Configuration', 'Troubleshooting'].map((item, i) => (
                 <div
                   key={item}
                   className={cn(
@@ -507,16 +506,16 @@ openkakao-cli send <chat_id> "done"`}</pre>
             </div>
             <div className="px-5 py-4">
               <div className="mb-3 text-sm text-[#F58B54]">Getting Started</div>
-              <h4 className="mb-2 text-2xl font-semibold">Install, authenticate, and read.</h4>
+              <h4 className="mb-2 text-2xl font-semibold">Install, set up, and read.</h4>
               <p className="mb-5 max-w-xl text-sm text-white/60">
-                Start with local app state, confirm the session, then use `read` or `loco-read` depending on the workflow boundary.
+                Install the CLI, run `init`, then read an open chat with `ax-read`.
               </p>
               <div className="grid gap-3 md:grid-cols-2">
                 {[
                   ['Install', 'Set up the CLI and keep the environment local.'],
-                  ['Authenticate', 'Reuse credentials from the real app and persist them carefully.'],
-                  ['Read', 'Inspect cache-backed or LOCO-backed message paths.'],
-                  ['Automate', 'Move to watch, hooks, and webhooks only when needed.'],
+                  ['Set up', 'Grant Accessibility and choose the chats it may send to.'],
+                  ['Read', 'Read an open window or search the whole history.'],
+                  ['Automate', 'Move to notif-watch, hooks, and webhooks only when needed.'],
                 ].map(([title, copy]) => (
                   <div key={title} className="rounded-lg border border-white/10 bg-white/4 p-3">
                     <p className="text-sm font-medium">{title}</p>
@@ -534,10 +533,10 @@ openkakao-cli send <chat_id> "done"`}</pre>
 
 function SearchPanel() {
   const items = [
-    ['Getting Started', 'Install, authenticate, and read your first chat.'],
-    ['read / loco-read', 'Choose between cache-backed reads and full history fetches.'],
-    ['watch', 'Real-time monitoring, hooks, webhooks, and reconnect boundaries.'],
-    ['Security', 'Trust model, credentials, and safe usage boundaries.'],
+    ['Getting Started', 'Install, set up, and read your first chat.'],
+    ['local-send / ax-read', 'Send and read through the KakaoTalk app.'],
+    ['notif-watch', 'New messages, hooks, and webhooks.'],
+    ['Security', 'Trust model, stored data, and safe usage boundaries.'],
   ];
 
   return (
@@ -603,7 +602,7 @@ function OpenSource() {
             Local-first by default.
           </span>
           <span className="mt-2 text-sm text-fd-muted-foreground">
-            The intended trust boundary is your machine to Kakao, not your machine to an OpenKakao backend.
+            The CLI works on your Mac only. It has no backend and never connects to Kakao's servers.
           </span>
         </li>
         <li>
@@ -612,7 +611,7 @@ function OpenSource() {
             Event-driven when needed.
           </span>
           <span className="mt-2 text-sm text-fd-muted-foreground">
-            Use watch mode when polling is no longer enough, but keep retries and delivery guarantees in your own wrapper.
+            Use notif-watch when polling is no longer enough. --durable retries a failed hook.
           </span>
         </li>
         <li>
@@ -630,7 +629,7 @@ function OpenSource() {
             Fast to start.
           </span>
           <span className="mt-2 text-sm text-fd-muted-foreground">
-            Install, authenticate, and read the first chat in minutes, then deepen only the workflows you actually need.
+            Install, set up, and read the first chat in minutes, then deepen only the workflows you actually need.
           </span>
         </li>
         <li className="mt-auto flex flex-row flex-wrap gap-2">

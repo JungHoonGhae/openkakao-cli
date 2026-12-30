@@ -1,15 +1,13 @@
 {
   "title": "Getting Started",
-  "description": "Install, authenticate, and get your first successful read",
+  "description": "Install, set up, and get your first successful read",
   "icon": "Rocket",
   "root": true,
   "pages": [
     "---Start Here---",
     "quickstart",
     "installation",
-    "authentication",
     "---Operations---",
-    "transport-boundary",
     "configuration",
     "troubleshooting"
   ]

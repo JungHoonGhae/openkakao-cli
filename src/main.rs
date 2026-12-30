@@ -128,7 +128,7 @@ enum Commands {
     /// through the official KakaoTalk app
     #[command(
         long_about = "Send one file (any type) via AX automation through the official KakaoTalk app, \
-                      with no server login and without raising KakaoTalk.\n\nThe file must exist, be a \
+                      without raising KakaoTalk.\n\nThe file must exist, be a \
                       non-empty regular file (symlinks are resolved) with a UTF-8 path, and fit \
                       [ax] max_file_mb (default 300 MiB). The open chat window's 파일전송 button, the \
                       open panel's sidebar folder and file rows, 열기 and the preview's 1개 전송 are \
@@ -297,7 +297,7 @@ enum Commands {
         #[command(subcommand)]
         action: SafeSendAction,
     },
-    /// Sign a signed-out KakaoTalk back in from the login keychain (AX, no server login)
+    /// Sign a signed-out KakaoTalk back in from the login keychain (AX)
     #[command(
         long_about = "Sign a signed-out KakaoTalk (for example after a login on another device) back \
                       in by Accessibility. The password is read from the login keychain item \
@@ -421,7 +421,7 @@ enum Commands {
         hook_fail_fast: bool,
     },
     /// Watch the macOS Notification Center DB for KakaoTalk messages
-    /// (login-free, works with the KakaoTalk window closed)
+    /// (works with the KakaoTalk window closed)
     NotifWatch {
         #[arg(long, default_value_t = 3)]
         interval: u64,
