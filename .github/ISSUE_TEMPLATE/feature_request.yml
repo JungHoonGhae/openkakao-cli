@@ -38,7 +38,7 @@ body:
     attributes:
       label: Pre-check
       options:
-        - label: I searched existing issues and discussions.
+        - label: I searched existing issues.
           required: true
         - label: This request is within project scope (read-only CLI / tooling).
           required: true
