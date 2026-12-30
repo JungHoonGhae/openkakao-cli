@@ -1,4 +1,4 @@
 interface:
   display_name: "OpenKakao CLI"
-  short_description: "Send text, photos and files, reply, edit, delete and read KakaoTalk on macOS through the official app, focus-free via Accessibility (openkakao-cli 1.12.0+), also over SSH"
+  short_description: "Send text, photos and files, reply, edit, delete and read KakaoTalk on macOS through the official app, focus-free via Accessibility (openkakao-cli 2.0.0+), also over SSH"
   default_prompt: "Use openkakao-cli to send and read KakaoTalk messages on macOS. It drives the official app, focus-free: local-send, local-send-file, local-send-photo, local-reply, local-edit, local-delete and ax-read. Run init once, read the JSON error codes and their disposition, send only to allowlisted chats the user named (others need a device-owner prompt on that Mac), and never retry a delivery_uncertain result blindly."
