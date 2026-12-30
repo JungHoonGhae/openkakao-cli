@@ -152,7 +152,7 @@ function HeroPreviewPanel() {
           </div>
           <SidebarGroup
             title="Introduction"
-            items={['Getting Started', 'Authentication', 'Transport Boundary']}
+            items={['Getting Started', 'Installation', 'Configuration']}
             active="Getting Started"
           />
           <SidebarGroup
@@ -179,18 +179,18 @@ function HeroPreviewPanel() {
           <div className="grid gap-4 md:grid-cols-2">
             <SurfaceCard
               icon={<Terminal className="size-4" />}
-              title="Install and login"
-              description="Install the CLI, reuse local app credentials, and persist a working session."
+              title="Install and set up"
+              description="Install the CLI, grant Accessibility, and choose the chats it may send to."
             />
             <SurfaceCard
               icon={<BookOpen className="size-4" />}
               title="Read chats"
-              description="Start with cache-backed reads, then switch to LOCO when you need the live path."
+              description="Read an open chat window, or search the whole history through KakaoTalk's own export."
             />
             <SurfaceCard
               icon={<BellRing className="size-4" />}
               title="Watch events"
-              description="Move from polling to reconnect-aware event monitoring with local hooks."
+              description="Notice each new message from Notification Center and run a local hook."
             />
             <SurfaceCard
               icon={<Webhook className="size-4" />}
@@ -342,7 +342,7 @@ function HistorySurface() {
         <div className="mb-2 text-[11px] font-medium uppercase tracking-wide text-[#F58B54]">History</div>
         <h3 className="mb-3 text-[1.9rem] leading-tight font-semibold">Turn chats into local data.</h3>
         <p className="mb-5 max-w-2xl text-[14px] leading-7 text-white/60">
-          Pull message slices into JSON and persist them in the tools you already control.
+          Export a chat and keep it in the tools you already control.
         </p>
         <div className="grid gap-4 md:grid-cols-[1.15fr_0.85fr]">
           <div className="rounded-xl border border-white/10 bg-black/10 p-4">
@@ -362,12 +362,11 @@ function HistorySurface() {
               <Terminal className="size-4" />
               Query surface
             </div>
-            <pre className="rounded-lg border border-white/8 bg-white/4 p-3 font-mono text-xs text-white/75">{`openkakao-cli export \\
-  --chat-id 900000000000001 \\
-  --format json \\
-  --limit 50 > messages.json
+            <pre className="rounded-lg border border-white/8 bg-white/4 p-3 font-mono text-xs text-white/75">{`openkakao-cli ax-export "team-room" \\
+  --output ./backup
 
-jq '.[] | {author, message}' messages.json`}</pre>
+openkakao-cli ax-search \\
+  "team-room" "deploy" --json`}</pre>
           </div>
         </div>
       </div>
@@ -387,7 +386,7 @@ function AutomationSurface() {
         <div className="mb-2 text-[11px] font-medium uppercase tracking-wide text-[#F58B54]">Automation</div>
         <h3 className="mb-3 text-[1.9rem] leading-tight font-semibold">Automate with a clear boundary.</h3>
         <p className="mb-5 max-w-2xl text-[14px] leading-7 text-white/60">
-          Use watch, hooks, and signed webhooks when polling is no longer enough.
+          Use notif-watch, hooks, and signed webhooks when polling is no longer enough.
         </p>
         <div className="grid gap-4 md:grid-cols-[0.8fr_1.2fr]">
           <div className="rounded-xl border border-white/10 bg-black/10 p-4">
@@ -409,12 +408,12 @@ function AutomationSurface() {
             </div>
             <pre className="rounded-lg border border-white/8 bg-white/4 p-3 font-mono text-xs text-white/75">{`openkakao-cli --unattended \\
   --allow-watch-side-effects \\
-  watch \\
-  --hook-chat-id 900000000000001 \\
+  notif-watch \\
+  --hook-chat team-room \\
   --hook-keyword urgent \\
   --hook-cmd './handle-event.sh'`}</pre>
             <div className="mt-4 grid gap-3 md:grid-cols-3">
-              <SurfaceCard icon={<BellRing className="size-4" />} title="Watch" description="Reconnect-aware event stream." />
+              <SurfaceCard icon={<BellRing className="size-4" />} title="Watch" description="One event per new message." />
               <SurfaceCard icon={<Webhook className="size-4" />} title="Hook" description="Local command or signed webhook." />
               <SurfaceCard icon={<Shield className="size-4" />} title="Review" description="Explicit operator boundary." />
             </div>

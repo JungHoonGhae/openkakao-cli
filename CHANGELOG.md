@@ -5,6 +5,50 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+**BREAKING: everything that logged in to Kakao's servers or opened KakaoTalk's database is gone.** openkakao-cli now works only through the official KakaoTalk app (Accessibility) and macOS Notification Center. Most of the removed commands had stopped working on recent KakaoTalk builds.
+
+### Removed
+- These commands. Running one prints its replacement and exits 1; with `--json`, the error code is `command_removed`.
+
+  | Removed | Use instead |
+  |---|---|
+  | `login`, `relogin`, `renew` | `ax-login` (signs the KakaoTalk app itself back in) |
+  | `auth`, `auth-status`, `loco-test`, `doctor --loco` | `doctor` |
+  | `chats`, `loco-chats`, `chatinfo`, `loco-chatinfo`, `local-chats` | `ax-chats` |
+  | `unread` | `ax-chats --unread` |
+  | `read`, `loco-read`, `local-read` | `ax-read` |
+  | `export`, `stats`, `cache` | `ax-export` |
+  | `search`, `local-search`, `cache-search` | `ax-search` |
+  | `send`, `send-me` | `local-send` (for `send-me`, to the memo chat's name) |
+  | `send-file`, `send-photo` | `local-send-file`, `local-send-photo` |
+  | `edit`, `delete`, `react`, `mark-read` | `local-edit`, `local-delete`, `local-react`, `local-mark-read` |
+  | `watch` | `notif-watch` |
+  | `friends`, `profile` | `ax-friends`, `ax-friend` |
+  | `me`, `members`, `settings`, `profiles`, `profile-hints`, `keywords`, `scrap`, `favorite`, `unfavorite`, `hide`, `unhide`, `download`, `probe`, `loco-probe`, `loco-members`, `loco-blocked`, `local-schema`, `cache-stats`, `watch-cache` | none |
+
+  The replacements take a chat's exact display name, not a chat id.
+- These settings: `[auth]`, `[send] allow_non_interactive`, `[watch] default_max_reconnect`, `[safety] allow_loco_write` and `[safety] min_unattended_send_interval_secs`. A config that still has them loads as before; `doctor` lists the ones it ignores.
+- `doctor --json` no longer has `recovery_state`, nor the checks for the login, the servers and the database.
+- The protocol, database-key and credential-storage documents, and the `watch` LaunchAgent example.
+
+### Changed
+- `--allow-non-interactive-send` and `doctor --ax-only` are accepted and do nothing.
+
+### Upgrading
+Old files stay on your Mac; openkakao-cli neither reads nor deletes them. Check them, then delete what you do not need:
+
+1. If you installed the old `watch` LaunchAgent, unload it first, or macOS keeps restarting it: `launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.openkakao.watch.plist`. Then delete that file, `~/.config/openkakao/openkakao-watch-wrapper.sh`, and its logs `~/Library/Logs/openkakao/watch.stdout.log` and `watch.stderr.log`, which can hold message text.
+2. `~/.config/openkakao/credentials.json` holds old login tokens. `~/.config/openkakao/messages.db` (with `-wal` and `-shm`) holds copies of messages; it is plain SQLite, so `sqlite3` can still read it. `~/.config/openkakao/watch_state.json` holds the last seen message ids.
+
+   ```bash
+   cd ~/.config/openkakao && rm -i credentials.json messages.db messages.db-wal messages.db-shm watch_state.json
+   ```
+3. `download` and `watch --download-media` saved attachments under `downloads/<chat id>/` in the folder they ran in.
+
+Keep the rest of `~/.config/openkakao/`: `config.toml`, `state.json`, `safe_send_outbox.db`, `receive_inbox.db` and `style/` are in use.
+
 ## [1.20.0] - 2026-12-30
 
 ### Added

@@ -13,14 +13,12 @@ pub struct OpenKakaoConfig {
     #[serde(default)]
     pub watch: WatchConfig,
     #[serde(default)]
-    pub auth: AuthConfig,
-    #[serde(default)]
     pub safety: SafetyConfig,
     #[serde(default)]
     pub ax: AxConfig,
 }
 
-/// Login-free AX automation (`local-send*`, `ax-read`, `safe-send approve`).
+/// AX automation (`local-send*`, `ax-read`, `safe-send approve`).
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct AxConfig {
     /// Seconds of keyboard/mouse idle time required before KakaoTalk may be
@@ -46,8 +44,6 @@ pub struct ModeConfig {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct SendConfig {
-    #[serde(default)]
-    pub allow_non_interactive: bool,
     /// `false` drops the signature (kept from when it was a prefix).
     pub default_prefix: Option<bool>,
     /// The line appended under outgoing messages; `""` drops it.
@@ -65,41 +61,26 @@ pub struct SendConfig {
 pub struct WatchConfig {
     #[serde(default)]
     pub allow_side_effects: bool,
-    pub default_max_reconnect: Option<u32>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-pub struct AuthConfig {
-    pub prefer_relogin: Option<bool>,
-    pub auto_renew: Option<bool>,
-    pub password_cmd: Option<String>,
-    pub email_cmd: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct SafetyConfig {
-    pub min_unattended_send_interval_secs: Option<u64>,
     pub min_hook_interval_secs: Option<u64>,
     pub min_webhook_interval_secs: Option<u64>,
     pub hook_timeout_secs: Option<u64>,
     pub webhook_timeout_secs: Option<u64>,
     #[serde(default)]
     pub allow_insecure_webhooks: bool,
-    /// Enable LOCO write operations (send, delete, edit, react).
-    /// Disabled by default to protect against account bans.
-    #[serde(default)]
-    pub allow_loco_write: bool,
-    /// Enable AX-automation-based `local-send`/`local-send-photo` (no server
-    /// contact, drives the KakaoTalk UI directly). Disabled by default since
+    /// Enable AX-automation-based `local-send`/`local-send-photo` (drives
+    /// the KakaoTalk UI directly). Disabled by default since
     /// they still send real messages from a real KakaoTalk window.
     #[serde(default)]
     pub allow_ax_send: bool,
     /// Chat display names `local-send`/`local-send-photo` are allowed to
     /// target. AX-send matches
-    /// chats by display-name text scraped from the UI, not a chat-id (the
-    /// local DB it would normally cross-check against is unreadable on
-    /// current KakaoTalk builds), so an exact-match allowlist is the only
-    /// guard against sending to the wrong chat. Empty means nothing is
+    /// chats by display-name text scraped from the UI, not a chat-id, so an
+    /// exact-match allowlist is the only guard against sending to the wrong
+    /// chat. Empty means nothing is
     /// allowed to send.
     #[serde(default)]
     pub allowed_send_chats: Vec<String>,
@@ -122,13 +103,11 @@ pub struct SafetyConfig {
 impl Default for SafetyConfig {
     fn default() -> Self {
         Self {
-            min_unattended_send_interval_secs: Some(10),
             min_hook_interval_secs: Some(2),
             min_webhook_interval_secs: Some(2),
             hook_timeout_secs: Some(20),
             webhook_timeout_secs: Some(10),
             allow_insecure_webhooks: false,
-            allow_loco_write: false,
             allow_ax_send: false,
             allow_skip_allowlist: false,
             allowed_send_chats: Vec::new(),
@@ -163,17 +142,12 @@ mod tests {
     fn default_config_is_safe() {
         let config = OpenKakaoConfig::default();
         assert!(!config.mode.unattended);
-        assert!(!config.send.allow_non_interactive);
         assert!(!config.watch.allow_side_effects);
-        assert!(config.auth.password_cmd.is_none());
-        assert!(config.auth.email_cmd.is_none());
-        assert_eq!(config.safety.min_unattended_send_interval_secs, Some(10));
         assert_eq!(config.safety.min_hook_interval_secs, Some(2));
         assert_eq!(config.safety.min_webhook_interval_secs, Some(2));
         assert_eq!(config.safety.hook_timeout_secs, Some(20));
         assert_eq!(config.safety.webhook_timeout_secs, Some(10));
         assert!(!config.safety.allow_insecure_webhooks);
-        assert!(!config.safety.allow_loco_write);
         assert!(!config.ax.open_if_needed);
         assert!(config.ax.wait_idle_secs.is_none());
         assert!(config.ax.max_file_mb.is_none());

@@ -6,10 +6,7 @@
 # unattended = false
 
 [send]
-# Allow sending messages without interactive confirmation
-# allow_non_interactive = false
-
-# Include bot prefix in outgoing messages (default: true)
+# Add the signature line to outgoing messages (default: true)
 # default_prefix = true
 
 # The signature line under outgoing messages; "" turns it off in every chat.
@@ -24,29 +21,10 @@
 # no_signature_chats = ["Example Room"]
 
 [watch]
-# Allow watch side effects (read receipts, hooks, webhooks) without prompts
+# Allow ax-watch and notif-watch hooks and webhooks without prompts
 # allow_side_effects = false
 
-# Default max reconnect attempts for watch (0 = no reconnect)
-# default_max_reconnect = 5
-
-[auth]
-# Prefer login.json relogin over refresh_token renewal
-# prefer_relogin = true
-
-# Automatically attempt token renewal on auth failure
-# auto_renew = true
-
-# Shell command to retrieve current KakaoTalk password
-# password_cmd = "doppler secrets get KAKAO_PASSWORD -p oss-01 -c openkakao_dev --plain"
-
-# Shell command to retrieve KakaoTalk login email (enables Cache.db-free relogin)
-# email_cmd = "doppler secrets get KAKAO_EMAIL -p oss-01 -c openkakao_dev --plain"
-
 [safety]
-# Minimum seconds between unattended sends (default: 10)
-# min_unattended_send_interval_secs = 10
-
 # Minimum seconds between hook executions (default: 2)
 # min_hook_interval_secs = 2
 
@@ -71,7 +49,7 @@
 # device_owner_auth_grace_secs = 0
 
 [ax]
-# Login-free AX automation (local-send*, ax-read, safe-send approve).
+# AX automation (local-send*, ax-read, safe-send approve).
 # Seconds of keyboard/mouse idle time required before KakaoTalk may be raised
 # by a --fallback-keys route (default 2, 0 disables). --wait-idle overrides it.
 # wait_idle_secs = 2

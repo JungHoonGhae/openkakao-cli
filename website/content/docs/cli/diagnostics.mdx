@@ -1,142 +1,33 @@
 ---
-title: doctor / auth-status / probe / profile-hints
-description: Diagnostics, persisted recovery state, connection testing, raw LOCO probing, and reverse-engineering snapshots.
+title: doctor
+description: Check that KakaoTalk, macOS permissions and the configuration are ready.
 ---
 
-## doctor
-
-Run diagnostic health checks.
+`doctor` only reads. It sends nothing and does not raise KakaoTalk.
 
 ```bash
-openkakao-cli doctor [--loco]
+openkakao-cli doctor
+openkakao-cli doctor --json
+openkakao-cli doctor --json --chat "chat display name"
 ```
 
-| Flag | Description |
-|------|-------------|
-| `--loco` | Also test LOCO booking connectivity |
+It checks:
 
-Checks performed:
-- KakaoTalk.app installed and version
-- KakaoTalk process running
-- Cache.db accessible and fresh
-- Saved credentials valid
-- Version drift (installed vs. saved app version)
-- REST API token validity
-- LOCO booking connectivity (with `--loco`)
-- Local DB (SQLCipher) access — UUID, userId, file, decryption
-- Notification Center DB access, KakaoTalk registration, and `notif-watch` schema compatibility
-- LOCO write operations status (enabled/disabled)
-- persisted auth recovery state
-- current safety guard policy and recent guard hits
-- Protocol constants verification
+- KakaoTalk.app is installed and running
+- Accessibility permission, KakaoTalk's main window and its chat list
+- whether AX sends are turned on, and which chats are approved in advance
+- Notification Center access for `notif-watch`
+- hook and webhook rate limits
+- settings in `config.toml` that openkakao-cli no longer uses
 
-`doctor --json` now emits:
+`--chat` also inspects one open chat window.
 
-- `checks`
-- `recovery_state`
-- `safety_state`
+`doctor --json` prints `checks` and `safety_state`.
 
-## auth-status
-
-Inspect the persisted recovery state without the broader environment checks.
+## Debug output
 
 ```bash
-openkakao-cli auth-status
-openkakao-cli auth-status --json
+OPENKAKAO_CLI_DEBUG=1 openkakao-cli ax-read "chat display name"
 ```
 
-This is the fastest way to answer:
-
-- when recovery last succeeded
-- which transport last succeeded
-- whether auth is cooling down
-- when relogin and renew are available again
-
-The JSON output includes:
-
-- `last_success_at`
-- `last_success_transport`
-- `last_recovery_source`
-- `last_failure_kind`
-- `consecutive_failures`
-- `cooldown_until`
-- `auth_cooldown_remaining_secs`
-- `relogin_available_in_secs`
-- `renew_available_in_secs`
-
-Use `auth-status` when you want recovery state only. Use `doctor` when you want environment checks plus recovery and safety context together.
-
----
-
-## loco-test (legacy)
-
-`loco-test` remains available as a hidden compatibility command, but new usage should move to `doctor --loco`.
-
-```bash
-openkakao-cli loco-test
-```
-
-It still performs Booking → Checkin → LOGINLIST and reports success with chat room count.
-
-### Debug Mode
-
-For verbose protocol logging:
-
-```bash
-OPENKAKAO_CLI_DEBUG=1 openkakao-cli loco-test
-```
-
-The legacy variable `OPENKAKAO_RS_DEBUG=1` is still honored as a fallback for existing scripts.
-
----
-
-## probe
-
-Probe a LOCO method directly and print the raw response.
-
-```bash
-openkakao-cli probe BLSYNC --body '{"r":0,"pr":0}'
-openkakao-cli probe GETMEM --body '{"chatId":900000000000001}' --json
-```
-
-Use this when you are reverse-engineering or validating a new LOCO surface.
-
-`loco-probe` remains available as a hidden compatibility command.
-
-`probe` is a developer tool. Payloads can be wrong, and mutation methods can have real side effects. Do not treat it like a safe operator command.
-
----
-
-## profile-hints
-
-Inspect cached profile requests, local LOCO graph hints, and optional app-state snapshots.
-
-```bash
-openkakao-cli profile-hints --local-graph --json
-openkakao-cli profile-hints --app-state --json
-openkakao-cli profile-hints --app-state --app-state-diff /tmp/profile-before.json --json
-```
-
-Use this when you are reverse-engineering:
-
-- `SYNCMAINPF`
-- `UPLINKPROF`
-- `profileToken`
-- `multiProfileId`
-- before/after file changes in the KakaoTalk container
-
-Important pieces:
-
-- `--local-graph` correlates cached REST profile requests with the LOCO-derived friend graph
-- `--local-graph` also carries per-chat `GETMEM` tokens so `profile-hints --user-id ... --probe-syncmainpf` can try chat-scoped token candidates
-- when `--user-id` is present, `profile-hints` prefers chat IDs inferred from cached profile hints before scanning the full LOCO graph
-- `--app-state` captures file metadata from the KakaoTalk container, preferences, and `Cache.db`
-- `--app-state-diff <baseline.json>` compares the current snapshot against a previous `profile-hints --app-state --json` output
-
-If the desktop app is logged in and you want to inspect what changes when opening a profile or multi-profile UI, the recommended flow is:
-
-```bash
-openkakao-cli profile-hints --app-state --json > /tmp/profile-before.json
-# open the target profile or multi-profile UI in KakaoTalk
-openkakao-cli profile-hints --app-state --app-state-diff /tmp/profile-before.json --json
-```
+This prints how long each step took. The older name `OPENKAKAO_RS_DEBUG` still works.

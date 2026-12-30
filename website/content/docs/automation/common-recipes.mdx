@@ -8,39 +8,33 @@ description: Practical patterns for summaries, alerts, exports, and operator loo
 ## Daily unread summary
 
 ```bash
-MEMO_CHAT="<your_memo_chat_id>"
-SUMMARY=$(openkakao-cli unread --json | jq -r '.[] | "\(.title): \(.unread_count)"')
-openkakao-cli --no-prefix send "$MEMO_CHAT" "$SUMMARY" -y
+SUMMARY=$(openkakao-cli ax-chats --unread --json | jq -r '.chats[] | "\(.name): \(.unread)"')
+openkakao-cli local-send "<your memo chat's name>" "$SUMMARY" -y
 ```
 
-Use this only after you are comfortable with the send behavior on your own account.
-
-## Recent chat export
+## Chat export
 
 ```bash
-openkakao-cli read <chat_id> -n 200 --json > messages.json
+openkakao-cli ax-export "Example Room" --output ~/Documents
 ```
 
-This is the safest starting point for analysis workflows because it is read-only.
+This saves the whole history as CSV (`Date,User,Message`) through KakaoTalk's own export. It is the safest starting point for analysis because it sends nothing.
 
 ## Keyword alert
 
 ```bash
-openkakao-cli watch 2>/dev/null | while read -r line; do
-  if echo "$line" | grep -qi "urgent\|emergency"; then
-    osascript -e "display notification \"$line\" with title \"KakaoTalk Alert\""
-  fi
-done
+openkakao-cli --unattended --allow-watch-side-effects notif-watch \
+  --hook-keyword urgent \
+  --hook-cmd 'osascript -e "display notification \"New urgent message\" with title \"KakaoTalk\""'
 ```
 
 ## Structured hook trigger
 
 ```bash
-openkakao-cli --unattended --allow-watch-side-effects watch \
+openkakao-cli --unattended --allow-watch-side-effects notif-watch \
   --hook-cmd 'jq . > /tmp/openkakao-last-event.json' \
-  --hook-chat-id <chat_id> \
-  --hook-keyword urgent \
-  --hook-type 1
+  --hook-chat "Example Room" \
+  --hook-keyword urgent
 ```
 
 This keeps the first automation step local. A shell script can inspect the JSON and decide whether to notify, log, summarize, or call something external.
@@ -48,12 +42,11 @@ This keeps the first automation step local. A shell script can inspect the JSON 
 ## Webhook relay
 
 ```bash
-openkakao-cli --unattended --allow-watch-side-effects watch \
+openkakao-cli --unattended --allow-watch-side-effects notif-watch \
   --webhook-url https://hooks.example.com/openkakao \
   --webhook-header 'Authorization: Bearer token' \
   --webhook-signing-secret 'super-secret' \
-  --hook-chat-id <chat_id> \
-  --hook-type 1
+  --hook-chat "Example Room"
 ```
 
 Use this only when you explicitly want message events to leave the local machine.
@@ -84,8 +77,7 @@ This is the minimum check. In production, also reject stale timestamps.
 ## Local SQLite archive
 
 ```bash
-openkakao-cli read <chat_id> --all --json | jq -c '.[]' > messages.ndjson
-sqlite3 chats.db '.mode json' '.import messages.ndjson messages'
+sqlite3 chats.db '.import --csv exported-chat.csv messages'
 ```
 
 ## Review-first send loop
@@ -95,6 +87,6 @@ A safer operator pattern is:
 1. read messages
 2. summarize or classify them
 3. draft a reply candidate
-4. require a human confirmation step before `send`
+4. require a human confirmation step before sending, for example with `safe-send propose` and `safe-send approve`
 
 That keeps OpenKakao useful without pretending unattended outbound behavior is always a good idea.

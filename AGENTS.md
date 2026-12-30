@@ -4,20 +4,23 @@ openkakao-cli is designed for AI agent integration. All commands support `--json
 
 ## Safety Model
 
-LOCO write operations (send, delete, edit, react) are **disabled by default** to prevent account bans.
+openkakao-cli drives the official KakaoTalk app through Accessibility. It never
+connects to Kakao's servers and never opens KakaoTalk's database. AX writes are
+**disabled by default**.
 
-### Safe commands (always available, no server contact)
+### Safe commands (read-only or local)
 
 ```bash
-# Read chats from local KakaoTalk database (SQLCipher, no network)
-openkakao-cli local-chats --json
-openkakao-cli local-read <chat_id> -n 30 --json
-openkakao-cli local-search "keyword" --json
-openkakao-cli local-schema
+# Read chats through the KakaoTalk window
+openkakao-cli ax-chats --unread --json
+openkakao-cli ax-read "chat name" -n 30 --json
+openkakao-cli ax-search "chat name" "keyword" --json
+
+# Incoming messages from macOS Notification Center
+openkakao-cli notif-watch --json
 
 # Preview actions without executing
-openkakao-cli send 123 "message" --dry-run --json
-openkakao-cli delete 123 456 --dry-run --json
+openkakao-cli local-send "chat name" "message" --dry-run --json
 openkakao-cli local-send-file "chat name" ./report.docx --dry-run --json
 
 # Read-only AX readiness, optionally for one open chat window
@@ -30,27 +33,7 @@ openkakao-cli --no-prefix safe-send propose "chat name" "message" \
 openkakao-cli safe-send list --json
 ```
 
-### Safe commands (REST API, lower risk)
-
-```bash
-openkakao-cli chats --json
-openkakao-cli read <chat_id> --rest --json
-openkakao-cli friends --json
-openkakao-cli me --json
-openkakao-cli doctor --json
-```
-
-### Risky commands (require opt-in)
-
-These require `allow_loco_write = true` in `~/.config/openkakao/config.toml`:
-
-```bash
-openkakao-cli send <chat_id> "message" -y --json
-openkakao-cli send --me "test" -y --json    # Send to memo chat
-openkakao-cli delete <chat_id> <log_id> -y --json
-openkakao-cli edit <chat_id> <log_id> "new" -y --json
-openkakao-cli react <chat_id> <log_id> --json
-```
+### Writes (require opt-in)
 
 `safe-send approve <intent_id>` is the preferred AX write path. It requires
 `allow_ax_send = true`, an interactive terminal and the proposal's
@@ -156,10 +139,12 @@ and restarts the Dock once.
 
 ## Unattended Mode
 
-For fully non-interactive operation:
+Hooks and webhooks of `notif-watch` and `ax-watch` run without a prompt only
+when both flags are given:
 
 ```bash
-openkakao-cli --unattended --allow-non-interactive-send send <chat_id> "msg" -y --json
+openkakao-cli --unattended --allow-watch-side-effects notif-watch --durable \
+  --hook-cmd ./handle-event.sh
 ```
 
 Or configure in `~/.config/openkakao/config.toml`:
@@ -168,17 +153,13 @@ Or configure in `~/.config/openkakao/config.toml`:
 [mode]
 unattended = true
 
-[send]
-allow_non_interactive = true
-
-[safety]
-allow_loco_write = true
-min_unattended_send_interval_secs = 10
+[watch]
+allow_side_effects = true
 ```
 
 ## Recommended Agent Workflow
 
-1. **Read** with local read commands or `notif-watch` (zero Kakao write risk)
+1. **Read** with `ax-read`, `ax-chats` or `notif-watch` (no KakaoTalk write)
 2. **Propose** with `safe-send propose`; use the source `chat_id` + `log_id` in the idempotency key
 3. **Stop** and return the intent, exact target, message, and approval code to the human
 4. **Human approval** happens only through interactive `safe-send approve` and its approval code, plus macOS device-owner authentication for a chat outside `allowed_send_chats`
@@ -188,25 +169,20 @@ min_unattended_send_interval_secs = 10
 All commands with `--json` return structured JSON to stdout. Diagnostic messages go to stderr.
 
 ```bash
-# List chats
-openkakao-cli local-chats --json
-# Returns: [{"chat_id": 123, "chat_type": 0, "chat_name": "...", ...}]
-
 # Read messages
-openkakao-cli local-read 123 --json
-# Returns: [{"log_id": 456, "chat_id": 123, "sender_name": "...", "message": "...", ...}]
+openkakao-cli ax-read "chat name" --json
+# Returns: {"chat_name": "...", "messages": [{"time": "...", "sender": "...", "outgoing": false, "text": "...", ...}], ...}
 
 # Dry-run
-openkakao-cli send 123 "hello" --dry-run --json
-# Returns: {"dry_run": true, "action": "send", "chat_id": 123, "message": "..."}
+openkakao-cli local-send "chat name" "hello" --dry-run --json
+# Returns: {"dry_run": true, "chat_name": "...", "message": "...", ...}
 ```
 
 ## Diagnostics
 
 ```bash
-openkakao-cli doctor --json        # Check installation, credentials, local DB access, AX readiness
+openkakao-cli doctor --json        # Check installation, configuration, AX readiness
 openkakao-cli doctor --json --chat "chat name"   # Also inspect one open chat window (read-only)
-openkakao-cli auth-status --json   # Check auth recovery state
 ```
 
 ## Errors
@@ -235,7 +211,8 @@ Show `fix` to the human. Codes: `accessibility_not_granted`,
 `message_ambiguous`, `action_unverified`,
 `user_active`, `ax_send_disabled`, `chat_not_allowed`, `invalid_file`,
 `attachment_unverified`, `file_type_refused`, `delivery_uncertain`,
-`login_rejected`, `login_needs_human`, `login_secret_missing`. Never retry a
+`login_rejected`, `login_needs_human`, `login_secret_missing`,
+`command_removed`. Never retry a
 `delivery_uncertain` send automatically. On `kakaotalk_signed_out`, run
 `openkakao-cli ax-login --json` once; never retry a `login_rejected`. On `chat_ambiguous` with
 `--open-if-needed`, the message numbers the same-name chat-list rows (time,

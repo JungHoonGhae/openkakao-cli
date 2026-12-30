@@ -7,19 +7,19 @@ import { HardDrive, KeyRound, Network, ShieldAlert } from 'lucide-react';
 
 ## Introduction
 
-Using OpenKakao means trusting a local CLI with access to the same environment your KakaoTalk desktop app already depends on. That trust should be explicit.
+Using OpenKakao means letting a local CLI operate your KakaoTalk app. That trust should be explicit.
 
 OpenKakao is useful because it stays close to the real app. It is sensitive for the same reason.
 
 <Cards>
   <Card icon={<HardDrive />} title="Local app state">
-    The CLI depends on a logged-in KakaoTalk macOS app and the local state that app already uses.
+    The CLI depends on a signed-in KakaoTalk macOS app and reads its windows.
   </Card>
-  <Card icon={<KeyRound />} title="Credential handling">
-    Authentication material is stored locally so commands can be reused without a hosted relay.
+  <Card icon={<KeyRound />} title="macOS permissions">
+    Accessibility lets the terminal you grant it to operate other apps too, not only KakaoTalk.
   </Card>
-  <Card icon={<Network />} title="Direct Kakao endpoints">
-    The intended trust boundary is your machine to Kakao endpoints, not your machine to an OpenKakao backend.
+  <Card icon={<Network />} title="No server contact">
+    Only the KakaoTalk app talks to Kakao. The CLI has no backend and no Kakao login of its own.
   </Card>
   <Card icon={<ShieldAlert />} title="Operator restraint">
     Account safety depends on your automation scope, rate, and willingness to keep side effects narrow.
@@ -34,42 +34,38 @@ OpenKakao is useful because it stays close to the real app. It is sensitive for 
 
 OpenKakao relies on:
 
-- a logged-in KakaoTalk macOS app
-- local app cache and request metadata needed for login flows
-- your machine's local filesystem for credential storage
-- Kakao REST and LOCO endpoints for account and messaging operations
+- a signed-in KakaoTalk macOS app
+- the Accessibility permission, and Full Disk Access for `notif-watch`
 
 ## What You Are Trusting It To Do
 
 When you run the CLI, you are trusting it to:
 
-- read only the local data needed to authenticate and operate
-- store credentials locally with restricted permissions
-- connect only to Kakao endpoints required for supported operations
-- avoid leaking sensitive values into logs or shell output by default
+- read only the chats you name
+- write only to the chat you name, after the checks you configured
+- report honestly when it cannot tell whether a message was sent
+- never connect to Kakao's servers or open KakaoTalk's database
 
 ## What You Are Not Being Asked To Trust
 
 You are not being asked to trust:
 
 - a hosted OpenKakao backend
-- a remote credential relay run by the project
 - opaque telemetry about your messages or account
-- cloud storage of extracted secrets by default
 
-The intended trust boundary is local machine to Kakao, not local machine to an OpenKakao service.
+The trust boundary is your Mac.
 
 ## Main Risk Categories
 
 <Cards>
-  <Card title="Credential handling">
-    The CLI necessarily touches sensitive authentication material. The machine you run it on matters.
+  <Card title="Local access">
+    Anyone who can run commands as you can read your chats and send to approved ones. The machine you run it on matters.
   </Card>
   <Card title="Account behavior">
     High-frequency sending, suspicious patterns, or open-chat automation can increase the chance of account restrictions, suspension, or permanent deletion.
   </Card>
   <Card title="Upstream instability">
-    Reverse-engineered behavior can break after app or server changes. Breakage is operational risk, not an edge case.
+    A KakaoTalk or macOS update can break a command. Breakage is operational risk, not an edge case.
   </Card>
   <Card title="Automation sprawl">
     Broad unattended workflows are harder to reason about than narrow read-heavy ones.

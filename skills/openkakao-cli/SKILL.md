@@ -1,15 +1,15 @@
 ---
 name: openkakao-cli
 description: >-
-  Work with OpenKakao CLI (`openkakao-cli` 1.19.4+) for KakaoTalk on macOS: send text, photos and files, reply to, edit or delete a message, read a chat, open a chat window, sign a logged-out KakaoTalk back in (`ax-login`), set the tool up (`init`, `doctor`), detect incoming messages (`notif-watch`), list friends' birthdays (`ax-friends --birthdays`), also over SSH to the Mac that runs KakaoTalk. Trigger on `openkakao`, `local-send`, `local-send-file`, `local-send-photo`, `local-reply`, `local-edit`, `local-delete`, `local-leave-chat`, `ax-read`, `ax-login`, `allow_ax_send`, `allowed_send_chats`, "send kakao(talk)", "read kakao(talk)", "delete kakao(talk) message", "kakaotalk file", "kakao birthday", "카톡 생일", "focus-free", and the error codes `chat_window_not_open`, `delivery_uncertain`, `chat_dialog_open`, `delete_unavailable`, `user_active`, `file_type_refused`. Legacy terms (`send`, `read`, `chats`, `watch`, `delete`, `LOCO`, `login`) belong to the server-login path, which is broken on current builds; route them here too and use the AX commands instead.
+  Work with OpenKakao CLI (`openkakao-cli` 1.19.4+) for KakaoTalk on macOS: send text, photos and files, reply to, edit or delete a message, read a chat, open a chat window, sign a logged-out KakaoTalk back in (`ax-login`), set the tool up (`init`, `doctor`), detect incoming messages (`notif-watch`), list friends' birthdays (`ax-friends --birthdays`), also over SSH to the Mac that runs KakaoTalk. Trigger on `openkakao`, `local-send`, `local-send-file`, `local-send-photo`, `local-reply`, `local-edit`, `local-delete`, `local-leave-chat`, `ax-read`, `ax-login`, `allow_ax_send`, `allowed_send_chats`, "send kakao(talk)", "read kakao(talk)", "delete kakao(talk) message", "kakaotalk file", "kakao birthday", "카톡 생일", "focus-free", and the error codes `chat_window_not_open`, `delivery_uncertain`, `chat_dialog_open`, `delete_unavailable`, `user_active`, `file_type_refused`. Requests for the removed commands (`send`, `read`, `chats`, `watch`, `delete`, `login`) come here too.
 ---
 
 # OpenKakao CLI
 
-`openkakao-cli` drives the real KakaoTalk desktop app through the macOS Accessibility (AX) API: no server login, no LOCO protocol traffic, no database decryption, so none of the paths behind reported account bans. Every default path is **focus-free**: it reads and sets AX attributes and presses AX buttons, never raises KakaoTalk and never posts keys, so the person at that Mac keeps working. The binary is `openkakao-cli` (`openkakao-rs` is an obsolete name).
+`openkakao-cli` drives the real KakaoTalk desktop app through the macOS Accessibility (AX) API. It never connects to Kakao's servers and never opens KakaoTalk's database. Every default path is **focus-free**: it reads and sets AX attributes and presses AX buttons, never raises KakaoTalk and never posts keys, so the person at that Mac keeps working. The binary is `openkakao-cli` (`openkakao-rs` is an obsolete name).
 
 > [!IMPORTANT]
-> Server login (`login`, `send`, `read`, `chats`, `watch`, `delete`, `friends`, `me`, …) is broken on recent KakaoTalk builds, and retrying `login` from an unregistered device can get the account's sub-device login blocked. Never loop on it. Use the AX commands below.
+> `login`, `send`, `read`, `chats`, `watch`, `delete`, `friends`, `me`, `local-chats`, `local-read` and `local-search` no longer exist (error `command_removed`, whose message names the replacement). On an older install they may still be listed: do not run them, and never retry `login`, which can get the account's sub-device login blocked. Use the commands below.
 
 ## Setup (once per Mac that runs KakaoTalk)
 
@@ -144,6 +144,7 @@ Decide retries by `disposition`: `not_delivered`/`safe` means nothing happened; 
 | `user_active` | a KakaoTalk menu was already open, or the mouse cursor was over the menu the command opened while the keyboard or mouse was in use | retry once they have been idle for 2 s: a cursor that only rests there, on a Mac nobody is at, does not stop it. A menu left open: ask the user to click elsewhere (never Esc) |
 | `delete_unavailable` | KakaoTalk's menu does not offer that delete scope (memo chat, someone else's message, or older than 24 hours for everyone) | report it; `--for-me` only if the user wants it gone from this Mac |
 | `staging_conflict` | `~/Downloads/<name>` already exists | do not overwrite; rename the file or let the user clear it |
+| `command_removed` | the command logged in to Kakao's servers or opened KakaoTalk's database, and was removed | use the command its message names; without one, tell the user it is gone |
 | `file_type_refused` | KakaoTalk's picker greys this type out (seen with `.bin`) | zip it and send the archive |
 | `delivery_uncertain` | the action may have happened, e.g. a file whose upload KakaoTalk reported failed (its bubble shows a red ✕) | look at the chat (`ax-read`) before anything else; **never retry blindly** |
 | `send_button_missing`, `menu_not_found`, `action_unverified` | the UI differs from the measured build, or a menu came late | `menu_not_found` is safe to retry once; otherwise stop and report |
@@ -197,7 +198,7 @@ When the user asks for help keeping in touch (birthdays, people they have not ta
 - Leave chats or block channels only when the user asks, and never leave a chat with people before backing it up with `ax-export`.
 - On `delivery_uncertain`, read the chat and report; a second attempt duplicates the message.
 - Never post the Escape key to KakaoTalk (it closes the chat window and the main window). Never raise KakaoTalk or post keys yourself; the CLI's default paths do not need to.
-- Do not sign in on the agent's Mac, and never loop on `login` or `ax-login` after `login_rejected`.
+- Do not sign in on the agent's Mac, and never loop on `ax-login` after `login_rejected`.
 - Do not expose personal chat content unless asked; prefer summaries. `ax-read` shows only what is rendered.
 
 ## Older builds and diagnostics

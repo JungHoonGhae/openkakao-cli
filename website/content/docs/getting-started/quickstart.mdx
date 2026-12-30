@@ -4,128 +4,67 @@ description: The shortest path from install to a real chat read.
 icon: Rocket
 ---
 
-import { KeyRound, ListTree, MessageSquareText, Terminal } from 'lucide-react';
+You need a Mac with the KakaoTalk app running and signed in.
 
-## Login-free path
-
-No server session required — just KakaoTalk running and already logged in on this Mac.
+## 1. Install
 
 ```bash
 brew tap JungHoonGhae/openkakao
 brew install openkakao-cli
 ```
 
-Allowlist the chat you intend to send to (required before any real send — `local-send`/`local-send-photo` have no chat-id to cross-check against, so this is the only guard against sending to the wrong chat):
+## 2. Set up
+
+```bash
+openkakao-cli init
+```
+
+`init` checks the Accessibility permission, asks which chats you approve for sending, and can install the skill for AI agents. Run `openkakao-cli doctor` at any time to check again.
+
+The approved chats end up in `~/.config/openkakao/config.toml`:
 
 ```toml
-# ~/.config/openkakao/config.toml
 [safety]
 allow_ax_send = true
 allowed_send_chats = ["the exact display name shown in your chat list"]
 ```
 
-```bash
-# Read the most recently visible messages in a chat
-openkakao-cli ax-read "chat display name" -n 20
+Sending to any other chat asks for Touch ID or the Mac's login password.
 
-# Preview a send, then actually send it
+## 3. Read a chat
+
+Open the chat's window in KakaoTalk, or add `--open-if-needed`.
+
+```bash
+openkakao-cli ax-chats --unread
+openkakao-cli ax-read "chat display name" -n 20
+openkakao-cli ax-read "chat display name" -n 20 --json | jq '.messages'
+```
+
+## 4. Send only if you need it
+
+Try it on your memo chat first; its name is your own display name.
+
+```bash
 openkakao-cli local-send "chat display name" "Hello from CLI!" --dry-run
 openkakao-cli local-send "chat display name" "Hello from CLI!" -y
-
-# Preview a photo send, then send it through the official app
-openkakao-cli local-send-photo "chat display name" ./family.jpg --dry-run
 openkakao-cli local-send-photo "chat display name" ./family.jpg -y
 ```
 
-See [local-send / local-send-photo / ax-read](/docs/cli/local-send) for the full reference.
-
-## Introduction
-
-<Callout type="warn" title="The path below needs server login, which is currently broken">
-`login --save`/`login --manual` fail on most current KakaoTalk macOS builds ([#15](https://github.com/JungHoonGhae/openkakao-cli/issues/15), [#20](https://github.com/JungHoonGhae/openkakao-cli/issues/20), [#22](https://github.com/JungHoonGhae/openkakao-cli/issues/22)), so "Authenticate once" below will fail for most people — the [Login-free path](#login-free-path) above doesn't need any of this. If you do attempt server login, **do not repeatedly retry from an unregistered device — it can get your account's sub-device login blocked.**
-</Callout>
-
-This path is intentionally narrow: install, authenticate, inspect a chat, then stop and evaluate whether the trust model fits your use case.
-
-<Cards>
-  <Card icon={<Terminal />} title="Install the CLI">
-    Start with a local binary and keep the workflow on your own machine.
-  </Card>
-  <Card icon={<KeyRound />} title="Authenticate once">
-    Reuse a saved local login before you build any higher-level automation.
-  </Card>
-  <Card icon={<ListTree />} title="Inspect chats first">
-    List chats and read a small slice before you design summaries, exports, or hooks.
-  </Card>
-  <Card icon={<MessageSquareText />} title="Send only if needed">
-    Outbound actions should come last, after you understand the trust and transport boundary.
-  </Card>
-</Cards>
-
-<Callout title="Before you wire automation">
-  If you are deciding between account checks and real chat access, read [REST vs LOCO](/docs/getting-started/transport-boundary) before building around watch, send, or media flows.
-</Callout>
+Messages end with a signature line. See [Sending without a signature](/docs/cli/local-send#sending-without-a-signature) to turn it off.
 
 <Callout type="warn" title="Account risk is real">
   Depending on how you use OpenKakao, Kakao may interpret that behavior as a violation of its Terms of Service or operating policies. That can lead to account restrictions, suspension, or permanent deletion.
 </Callout>
 
-## Automatic Installation
-
-```bash
-brew tap JungHoonGhae/openkakao
-brew install openkakao-cli
-```
-
-## Authenticate
-
-Make sure KakaoTalk is running and already logged in.
-
-```bash
-openkakao-cli login --save
-openkakao-cli auth
-```
-
-## Inspect a Real Chat
-
-List chats first:
-
-```bash
-openkakao-cli chats
-```
-
-Then read only a small slice:
-
-```bash
-openkakao-cli read <chat_id> -n 20
-```
-
-## Export Before You Automate
-
-Move one read into a structured format before you connect other tools:
-
-```bash
-openkakao-cli read <chat_id> -n 20 --json | jq '.'
-```
-
-## Send Only If You Need It
-
-```bash
-openkakao-cli send <chat_id> "Hello from CLI!"
-```
-
-<Callout title="Default prefix stays on for a reason">
-  By default, sent messages include a visible prefix. Keep that behavior unless you have a strong reason not to and you fully understand the operational risk.
-</Callout>
-
 ## Next
 
 <Cards>
-  <Card title="Authentication" href="/docs/getting-started/authentication">
-    Understand relogin, renewal, and unattended auth policy.
+  <Card title="Sending and reading" href="/docs/cli/local-send">
+    How sends are checked, and which chats they may go to.
   </Card>
-  <Card title="REST vs LOCO" href="/docs/getting-started/transport-boundary">
-    Decide which transport belongs to which task.
+  <Card title="Incoming messages" href="/docs/cli/watch">
+    Notice new messages and run a hook.
   </Card>
   <Card title="Troubleshooting" href="/docs/getting-started/troubleshooting">
     Resolve common failures before they become automation problems.

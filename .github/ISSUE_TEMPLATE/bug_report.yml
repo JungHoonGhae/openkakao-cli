@@ -13,7 +13,7 @@ body:
     attributes:
       label: Summary
       description: One-line description of the bug.
-      placeholder: openkakao-cli chats returns empty even with valid token
+      placeholder: openkakao-cli ax-read returns no messages for an open chat
     validations:
       required: true
   - type: textarea
@@ -22,8 +22,8 @@ body:
       label: Steps to reproduce
       description: Exact steps, including command and flags.
       placeholder: |
-        1. Run `openkakao-cli login --save`
-        2. Run `openkakao-cli chats`
+        1. Run `openkakao-cli doctor`
+        2. Run `openkakao-cli ax-chats`
         3. Observe ...
     validations:
       required: true
