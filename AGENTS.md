@@ -83,7 +83,10 @@ foreground app:
   preview's `1개 전송` / `Send 1 files`.
 - Opening a closed chat (`--open-if-needed`): `AXShowMenu` on the chat-list row
   and `AXPress` `채팅방 열기`. A hidden main window is shown with `AXPress` on
-  the menu bar's `창 > 채팅`.
+  the menu bar's `창 > 채팅`. The new window is then moved (`AXPosition`
+  only) beside the main window when it opened on another display;
+  `[ax] open_on_main_display = false` leaves it. Windows that were already
+  open are never moved, and the Space cannot be chosen.
 - Windows on another Space: `AXWindows` lists only the active Space, so the
   window lookups also read the app's `AXFocusedWindow`/`AXMainWindow` (not
   filtered by Space) and, when the window is still missing, find it with the

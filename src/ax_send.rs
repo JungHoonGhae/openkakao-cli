@@ -479,6 +479,9 @@ pub(crate) struct AxPolicy {
     /// `--dangerously-skip-allowlist`: a chat outside the allowlist needs no
     /// device-owner authentication (`--pick` still does).
     pub skip_allowlist: bool,
+    /// `[ax] open_on_main_display`: move a chat window this tool opened to the
+    /// display KakaoTalk's main window is on.
+    pub open_on_main_display: bool,
 }
 
 pub(crate) const DEFAULT_WAIT_IDLE: std::time::Duration = std::time::Duration::from_secs(2);
@@ -492,6 +495,7 @@ impl Default for AxPolicy {
             pick: None,
             discard_draft: false,
             skip_allowlist: false,
+            open_on_main_display: true,
         }
     }
 }
@@ -663,6 +667,81 @@ fn is_login_window_title(title: &str) -> bool {
 fn frame_center(x: f64, y: f64, width: f64, height: f64) -> Option<(f64, f64)> {
     let finite = [x, y, width, height].iter().all(|value| value.is_finite());
     (finite && width >= 1.0 && height >= 1.0).then(|| (x + width / 2.0, y + height / 2.0))
+}
+
+/// A rectangle in global display points (top-left origin, so displays above
+/// or left of the main one have negative coordinates; a display's scale
+/// factor does not matter here).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Rect {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+impl Rect {
+    fn right(&self) -> f64 {
+        self.x + self.width
+    }
+
+    fn bottom(&self) -> f64 {
+        self.y + self.height
+    }
+
+    fn overlap(&self, other: &Rect) -> f64 {
+        let width = self.right().min(other.right()) - self.x.max(other.x);
+        let height = self.bottom().min(other.bottom()) - self.y.max(other.y);
+        width.max(0.0) * height.max(0.0)
+    }
+}
+
+/// One display: all of it, and the part the menu bar and the Dock leave free.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Display {
+    frame: Rect,
+    visible: Rect,
+}
+
+/// Where a chat window that was just opened goes so that it is on the display
+/// showing most of the main window: right of the main window, else left of
+/// it, else as near as fits. `None` leaves it alone, which includes a window
+/// already on that display only, so a Mac with one display never moves one.
+/// The size never changes; a window larger than the display keeps its
+/// top-left corner, and so its title bar, visible.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn position_on_main_display(
+    window: &Rect,
+    main: &Rect,
+    displays: &[Display],
+) -> Option<(f64, f64)> {
+    let display = displays
+        .iter()
+        .filter(|display| display.frame.overlap(main) > 0.0)
+        .max_by(|a, b| a.frame.overlap(main).total_cmp(&b.frame.overlap(main)))?;
+    // On this display and no other, even if past an outer edge: KakaoTalk put
+    // it back where the user had it.
+    let elsewhere = displays
+        .iter()
+        .any(|other| other != display && other.frame.overlap(window) > 0.0);
+    if !elsewhere && display.frame.overlap(window) > 0.0 {
+        return None;
+    }
+    let area = display.visible;
+    let beside = if main.right() + window.width <= area.right() {
+        main.right()
+    } else if main.x - window.width >= area.x {
+        main.x - window.width
+    } else {
+        area.right() - window.width
+    };
+    Some((
+        beside.max(area.x),
+        main.y.min(area.bottom() - window.height).max(area.y),
+    ))
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -1155,6 +1234,99 @@ mod policy_tests {
         assert_eq!(frame_center(-1920.0, 0.0, 10.0, 10.0), Some((-1915.0, 5.0)));
         assert_eq!(frame_center(0.0, 0.0, 0.0, 10.0), None);
         assert_eq!(frame_center(f64::NAN, 0.0, 10.0, 10.0), None);
+    }
+
+    fn rect(x: f64, y: f64, width: f64, height: f64) -> Rect {
+        Rect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    /// A display with a 30 pt menu bar.
+    fn display(x: f64, y: f64, width: f64, height: f64) -> Display {
+        Display {
+            frame: rect(x, y, width, height),
+            visible: rect(x, y + 30.0, width, height - 30.0),
+        }
+    }
+
+    #[test]
+    fn opened_window_goes_beside_the_main_window_on_its_display() {
+        let displays = [
+            display(0.0, 0.0, 3360.0, 1890.0),
+            display(3360.0, 0.0, 2560.0, 1440.0),
+        ];
+        let opened = rect(676.0, 435.0, 382.0, 1050.0);
+        let place = |main: Rect| position_on_main_display(&opened, &main, &displays);
+        // Right of the main window, tops aligned.
+        assert_eq!(
+            place(rect(3400.0, 100.0, 402.0, 900.0)),
+            Some((3802.0, 100.0))
+        );
+        // No room on the right: left of it.
+        assert_eq!(
+            place(rect(5500.0, 100.0, 402.0, 900.0)),
+            Some((5118.0, 100.0))
+        );
+        // No room on either side: still wholly on the display.
+        assert_eq!(
+            place(rect(3400.0, 100.0, 2500.0, 900.0)),
+            Some((5538.0, 100.0))
+        );
+        // A low main window: moved up until the bottom fits.
+        assert_eq!(
+            place(rect(3400.0, 800.0, 402.0, 600.0)),
+            Some((3802.0, 390.0))
+        );
+        // The display showing most of the main window wins.
+        assert_eq!(place(rect(3000.0, 100.0, 402.0, 900.0)), None);
+        assert!(place(rect(3300.0, 100.0, 402.0, 900.0)).is_some());
+    }
+
+    #[test]
+    fn opened_window_on_the_main_display_stays_where_kakaotalk_put_it() {
+        let displays = [
+            display(0.0, 0.0, 3360.0, 1890.0),
+            display(3360.0, 0.0, 2560.0, 1440.0),
+        ];
+        let main = rect(0.0, 30.0, 402.0, 1857.0);
+        let place = |window: Rect| position_on_main_display(&window, &main, &displays);
+        assert_eq!(place(rect(676.0, 435.0, 382.0, 1050.0)), None);
+        assert_eq!(place(rect(345.0, 30.0, 380.0, 1860.0)), None);
+        // Past an outer edge, but on no other display.
+        assert_eq!(place(rect(-100.0, 1700.0, 380.0, 640.0)), None);
+        // Partly on the other display: brought back whole.
+        assert_eq!(
+            place(rect(3200.0, 100.0, 380.0, 640.0)),
+            Some((402.0, 30.0))
+        );
+    }
+
+    #[test]
+    fn opened_window_placement_handles_negative_and_small_displays() {
+        // Above and left of the main display.
+        let displays = [
+            display(0.0, 0.0, 1470.0, 956.0),
+            display(-1920.0, -1080.0, 1920.0, 1080.0),
+        ];
+        let main = rect(-1900.0, -1000.0, 400.0, 800.0);
+        assert_eq!(
+            position_on_main_display(&rect(500.0, 100.0, 380.0, 640.0), &main, &displays),
+            Some((-1500.0, -1000.0))
+        );
+        // Taller than the display: the title bar stays visible.
+        assert_eq!(
+            position_on_main_display(&rect(500.0, 100.0, 380.0, 1860.0), &main, &displays),
+            Some((-1500.0, -1050.0))
+        );
+        // A main window on no known display moves nothing.
+        let nowhere = rect(9000.0, 9000.0, 400.0, 800.0);
+        let opened = rect(500.0, 100.0, 380.0, 640.0);
+        assert_eq!(position_on_main_display(&opened, &nowhere, &displays), None);
+        assert_eq!(position_on_main_display(&opened, &main, &[]), None);
     }
 
     #[test]
@@ -2261,8 +2433,8 @@ mod imp {
     use accessibility_sys::{
         kAXValueTypeCGPoint, kAXValueTypeCGSize, AXIsProcessTrusted,
         AXUIElementCopyElementAtPosition, AXUIElementCopyMultipleAttributeValues,
-        AXUIElementCreateSystemWide, AXUIElementGetPid, AXUIElementRef, AXValueGetTypeID,
-        AXValueGetValue, AXValueRef,
+        AXUIElementCreateSystemWide, AXUIElementGetPid, AXUIElementRef, AXValueCreate,
+        AXValueGetTypeID, AXValueGetValue, AXValueRef,
     };
     use anyhow::{anyhow, Context, Result};
     use core_foundation::array::{CFArray, CFArrayRef};
@@ -3990,6 +4162,7 @@ function run(argv) {
         // Remember the user's app before anything touches KakaoTalk's menus or
         // windows (`창 > 채팅` included), so it can always be handed back.
         focus.watch();
+        let main_frame = shown_main_frame(app);
         let main_window = find_or_show_main_window(app)?;
         let snap = ensure_chatrooms_tab(&main_window, true)?;
         let table = snap.find_first("AXTable").ok_or_else(|| {
@@ -4077,37 +4250,143 @@ function run(argv) {
         };
         trace(started, "chat-list row chosen");
 
-        if super::policy().fallback_keys {
-            // --fallback-keys: the pre-26.9 route, which can raise KakaoTalk,
-            // so it runs only after all tree reads, behind the idle wait.
-            focus.before_raise()?;
-            if !open_via_window_menu_probe(chat_display_name, started) {
-                open_list_row(app, &main_window, &table.element, &row, focus)?;
+        let open_row = || {
+            if super::policy().fallback_keys {
+                // --fallback-keys: the pre-26.9 route, which can raise
+                // KakaoTalk, so it runs only after all tree reads, behind the
+                // idle wait.
+                focus.before_raise()?;
+                if !open_via_window_menu_probe(chat_display_name, started) {
+                    open_list_row(app, &main_window, &table.element, &row, focus)?;
+                }
+                Ok(())
+            } else {
+                // The row's context menu offers 채팅방 열기, which KakaoTalk
+                // 26.9 performs without activating (measured). Nothing is
+                // raised; if KakaoTalk comes forward anyway, the guard hands
+                // focus back.
+                focus.watch();
+                open_row_via_context_menu(app, &row)
             }
-        } else {
-            // The row's context menu offers 채팅방 열기, which KakaoTalk 26.9
-            // performs without activating (measured). Nothing is raised; if
-            // KakaoTalk comes forward anyway, the guard hands focus back.
-            focus.watch();
-            open_row_via_context_menu(app, &row)?;
-        }
+        };
+        let window = open_new_window(app, chat_display_name, main_frame, open_row)?
+            .ok_or_else(|| {
+                anyhow!(
+                    "exact chat window '{chat_display_name}' did not open in time (it may have opened on another Space)"
+                )
+            })?;
+        trace(started, "chat window opened from the list");
+        Ok(OpenChat {
+            window,
+            was_open: false,
+        })
+    }
 
+    /// Every route that opens a chat window goes through here: run `open`,
+    /// wait (bounded) for the window titled exactly `chat_display_name`, and
+    /// put it on the main window's display. `None` when no window came up.
+    ///
+    /// Only a window that did not exist right before `open` is moved: one the
+    /// user already had, on this Space or another, keeps its place. Placement
+    /// never fails the command and proves nothing about the recipient, which
+    /// callers verify as before.
+    fn open_new_window(
+        app: &AXUIElement,
+        chat_display_name: &str,
+        main_frame: Option<super::Rect>,
+        open: impl FnOnce() -> Result<()>,
+    ) -> Result<Option<AXUIElement>> {
+        let existing: Option<HashSet<u32>> = main_frame
+            .and_then(|_| cg_windows(app_pid(app)?))
+            .map(|windows| windows.iter().map(|window| window.id).collect());
+        open()?;
         let deadline = Instant::now() + OPEN_CHAT_TIMEOUT;
         loop {
             if let Some(window) = find_chat_window(app, chat_display_name)? {
-                trace(started, "chat window opened from the list");
-                return Ok(OpenChat {
-                    window,
-                    was_open: false,
-                });
+                if let (Some(main), Some(existing)) = (main_frame, existing) {
+                    if window_id(&window).is_some_and(|id| !existing.contains(&id)) {
+                        move_to_main_display(&window, &main);
+                    }
+                }
+                return Ok(Some(window));
             }
             if Instant::now() >= deadline {
-                anyhow::bail!(
-                    "exact chat window '{chat_display_name}' did not open in time (it may have opened on another Space)"
-                );
+                return Ok(None);
             }
             sleep(Duration::from_millis(100));
         }
+    }
+
+    /// The main window's frame, on this Space or another, when new chat
+    /// windows are to follow it. `None` for a closed or minimized one: there
+    /// is no display to follow.
+    fn shown_main_frame(app: &AXUIElement) -> Option<super::Rect> {
+        if !super::policy().open_on_main_display {
+            return None;
+        }
+        window_rect(&find_main_window(app).ok()?)
+    }
+
+    fn window_rect(window: &AXUIElement) -> Option<super::Rect> {
+        attr_as_frame(window).map(|(origin, size)| super::Rect {
+            x: origin.x,
+            y: origin.y,
+            width: size.width,
+            height: size.height,
+        })
+    }
+
+    /// Set `AXPosition` only: no raise, no resize, no Space change.
+    fn move_to_main_display(window: &AXUIElement, main: &super::Rect) {
+        let started = Instant::now();
+        let Some((x, y)) = window_rect(window)
+            .and_then(|frame| super::position_on_main_display(&frame, main, &displays()))
+        else {
+            return;
+        };
+        let point = CGPoint::new(x, y);
+        let moved = unsafe {
+            let value = AXValueCreate(kAXValueTypeCGPoint, (&point as *const CGPoint).cast());
+            !value.is_null() && {
+                let value = CFType::wrap_under_create_rule(value.cast());
+                let position: AXAttribute<CFType> = AXAttribute::new(&CFString::new("AXPosition"));
+                window.set_attribute(&position, value).is_ok()
+            }
+        };
+        trace(
+            started,
+            if moved {
+                "new chat window's position set on the main window's display"
+            } else {
+                "new chat window could not be moved; left where it opened"
+            },
+        );
+    }
+
+    /// The displays in global points, from AppKit (loaded only here).
+    fn displays() -> Vec<super::Display> {
+        extern "C" {
+            /// Writes 8 doubles per display (frame, then visible frame) and
+            /// returns how many displays were written.
+            fn openkakao_displays(out: *mut f64, capacity: i32) -> i32;
+        }
+        const CAPACITY: usize = 16;
+        let mut values = [0.0; CAPACITY * 8];
+        let count = unsafe { openkakao_displays(values.as_mut_ptr(), CAPACITY as i32) };
+        let rect = |v: &[f64]| super::Rect {
+            x: v[0],
+            y: v[1],
+            width: v[2],
+            height: v[3],
+        };
+        values
+            .chunks_exact(8)
+            .take(usize::try_from(count).unwrap_or(0))
+            .map(|v| super::Display {
+                frame: rect(&v[..4]),
+                visible: rect(&v[4..]),
+            })
+            .collect()
     }
 
     /// `--fallback-keys` only: KakaoTalk may restore an already-open chat on
@@ -7628,6 +7907,7 @@ end run
         if find_chat_window(&app, name)?.is_some() {
             return Ok(());
         }
+        let main_frame = shown_main_frame(&app);
         let (tab, snap) = friends_tab(&app)?;
         let (search, rows) = filter_list(&tab.main, &snap, name, "AXOutline").ok_or_else(|| {
             coded(
@@ -7655,19 +7935,16 @@ end run
             .ok()
             .and_then(|c| c.iter().next().map(|c| (*c).clone()))
             .unwrap_or_else(|| (*row).clone());
-        press_menu_item_or(&app, &cell, &["채팅하기"], ErrorCode::MenuNotFound)?;
-        drop(search);
-        drop(tab);
-        let deadline = Instant::now() + OPEN_CHAT_TIMEOUT;
-        loop {
-            if find_chat_window(&app, name)?.is_some() {
-                return Ok(());
-            }
-            if Instant::now() >= deadline {
-                anyhow::bail!("KakaoTalk did not open a chat window titled '{name}' in time");
-            }
-            sleep(Duration::from_millis(100));
+        let opened = open_new_window(&app, name, main_frame, || {
+            press_menu_item_or(&app, &cell, &["채팅하기"], ErrorCode::MenuNotFound)?;
+            drop(search);
+            drop(tab);
+            Ok(())
+        })?;
+        if opened.is_none() {
+            anyhow::bail!("KakaoTalk did not open a chat window titled '{name}' in time");
         }
+        Ok(())
     }
 
     /// `ax-friend`: read a friend's 친구 정보, and with `memo` / `rename` set

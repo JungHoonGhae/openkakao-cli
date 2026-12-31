@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **A chat that openkakao-cli opens goes to the display KakaoTalk's main window is on.** With two displays, `--open-if-needed` (every command) and `ax-friend --open-chat` could open the chat on the display you were working on. A window that opens elsewhere is now moved beside the main window, whole on that display. Its size does not change and KakaoTalk is not activated. Only a window the command itself opened moves, never one that was already open; a window that KakaoTalk already put on that display stays where it is, and so does every window when the main window was closed. If the move fails, the command goes on. `[ax] open_on_main_display = false` turns it off.
+
+### Notes
+- The desktop (Space) cannot be chosen: macOS puts a new window on the desktop in view, and no public API moves another app's window to another one. When the main window is on another desktop, the chat still opens on the one in view, on the main window's display.
+
 ## [2.0.0] - 2026-12-30
 
 **BREAKING: everything that logged in to Kakao's servers or opened KakaoTalk's database is gone.** openkakao-cli now works only through the official KakaoTalk app (Accessibility) and macOS Notification Center. Most of the removed commands had stopped working on recent KakaoTalk builds.

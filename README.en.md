@@ -101,7 +101,7 @@ openkakao-cli local-send "Family" "I'll call after the meeting"
 ```
 
 - Write a chat's name exactly as KakaoTalk shows it.
-- Add `--open-if-needed` for a chat whose window is closed. **A chat opened this way is marked as read.**
+- Add `--open-if-needed` for a chat whose window is closed. **A chat opened this way is marked as read.** With several displays, it opens on the one KakaoTalk's main window is on.
 
 <details>
 <summary><b>Let your agent do the setup</b></summary>
