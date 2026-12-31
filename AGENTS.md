@@ -83,10 +83,13 @@ foreground app:
   preview's `1개 전송` / `Send 1 files`.
 - Opening a closed chat (`--open-if-needed`): `AXShowMenu` on the chat-list row
   and `AXPress` `채팅방 열기`. A hidden main window is shown with `AXPress` on
-  the menu bar's `창 > 채팅`. While that menu shows (about 0.5 s) KakaoTalk
+  the menu bar's `창 > 채팅`. While the row's menu shows (about 0.5 s) KakaoTalk
   has the keyboard and typed keys are lost, so it waits until nobody has typed
   or clicked for `--wait-idle` seconds (default 2, at most 60 s, then
-  `user_active`).
+  `user_active`). The new window is then moved (`AXPosition` only) beside the main
+  window when it opened on another display; `[ax] open_on_main_display =
+  false` leaves it. Windows that were already open are never moved, and the
+  Space cannot be chosen.
 - Windows on another Space: `AXWindows` lists only the active Space, so the
   window lookups also read the app's `AXFocusedWindow`/`AXMainWindow` (not
   filtered by Space) and, when the window is still missing, find it with the

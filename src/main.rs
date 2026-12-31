@@ -640,6 +640,7 @@ fn run(cli: Cli) -> Result<()> {
         pick: cli.pick,
         discard_draft: cli.discard_draft,
         skip_allowlist: cli.dangerously_skip_allowlist,
+        open_on_main_display: config.ax.open_on_main_display.unwrap_or(true),
     });
     ax_send::set_allowed_send_chats(config.safety.allowed_send_chats.clone());
     let json = cli.json;
