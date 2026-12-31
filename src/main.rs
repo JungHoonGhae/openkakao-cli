@@ -64,7 +64,7 @@ struct Cli {
         long,
         global = true,
         value_name = "SECS",
-        help = "AX: keyboard/mouse idle seconds required before a --fallback-keys route raises KakaoTalk (default 2, 0 disables)"
+        help = "AX: seconds without typing or clicking before a closed chat is opened, and without any keyboard/mouse use before a --fallback-keys route raises KakaoTalk (default 2, 0 disables)"
     )]
     wait_idle: Option<u64>,
     #[arg(

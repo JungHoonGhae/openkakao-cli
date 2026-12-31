@@ -195,8 +195,8 @@ impl ErrorCode {
                 "The keyboard, the mouse or a KakaoTalk menu was in use, so nothing was pressed and \
                  KakaoTalk was not raised. Retry once the keyboard and mouse have been idle for a few \
                  seconds; a KakaoTalk menu left open closes with a click elsewhere (never Esc). \
-                 --wait-idle <secs> (0 disables it) only changes the wait before a --fallback-keys \
-                 route raises KakaoTalk."
+                 --wait-idle <secs> (0 disables it) only changes the wait before a closed chat is \
+                 opened or a --fallback-keys route raises KakaoTalk."
             }
             Self::AxSendDisabled => {
                 "Run `openkakao-cli init --allow-chat \"<exact chat name>\"`, or set \

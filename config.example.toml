@@ -50,8 +50,10 @@
 
 [ax]
 # AX automation (local-send*, ax-read, safe-send approve).
-# Seconds of keyboard/mouse idle time required before KakaoTalk may be raised
-# by a --fallback-keys route (default 2, 0 disables). --wait-idle overrides it.
+# Seconds without typing or clicking before a closed chat is opened (its menu
+# takes the keyboard for about half a second), and of keyboard/mouse idle time
+# before a --fallback-keys route raises KakaoTalk (default 2, 0 disables).
+# --wait-idle overrides it.
 # wait_idle_secs = 2
 
 # Open a chat that has no open window from the chat list (context menu,

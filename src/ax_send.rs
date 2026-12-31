@@ -3504,30 +3504,65 @@ mod imp {
     }
 
     fn wait_for_user_idle() -> Result<()> {
+        wait_until_idle(hid_idle_time, "KakaoTalk was not raised").map(|_| ())
+    }
+
+    /// Time since the last key press, click or drag. Pointer movement and
+    /// scrolling do not count: neither is lost to a menu nor closes one.
+    /// Unlike [`hid_idle_time`] this also sees input injected by software,
+    /// such as a remote-control app. `None` when the times cannot be read (a
+    /// process without the window server may get zeros).
+    fn since_key_or_click() -> Option<Duration> {
+        #[link(name = "CoreGraphics", kind = "framework")]
+        extern "C" {
+            fn CGEventSourceSecondsSinceLastEventType(state: i32, event_type: u32) -> f64;
+        }
+        [
+            CGEventType::KeyDown,
+            CGEventType::FlagsChanged,
+            CGEventType::LeftMouseDown,
+            CGEventType::RightMouseDown,
+            CGEventType::OtherMouseDown,
+            CGEventType::LeftMouseDragged,
+        ]
+        .into_iter()
+        .map(|kind| unsafe {
+            CGEventSourceSecondsSinceLastEventType(
+                CGEventSourceStateID::HIDSystemState as i32,
+                kind as u32,
+            )
+        })
+        .reduce(f64::min)
+        .filter(|seconds| *seconds > 0.0)
+        .and_then(|seconds| Duration::try_from_secs_f64(seconds).ok())
+    }
+
+    /// Wait (bounded) until `idle` reaches `--wait-idle`; `refused` ends the
+    /// `user_active` message. Returns whether it had to wait.
+    fn wait_until_idle(idle: impl Fn() -> Option<Duration>, refused: &str) -> Result<bool> {
         let threshold = super::policy().wait_idle;
         let started = Instant::now();
+        let mut waited = false;
         loop {
-            match super::idle_decision(
-                hid_idle_time(),
-                threshold,
-                started.elapsed(),
-                super::MAX_IDLE_WAIT,
-            ) {
+            match super::idle_decision(idle(), threshold, started.elapsed(), super::MAX_IDLE_WAIT) {
                 super::IdleDecision::Proceed => {
-                    trace(started, "user idle; raising is allowed");
-                    return Ok(());
+                    trace(started, "user idle");
+                    return Ok(waited);
                 }
                 super::IdleDecision::TimedOut => {
                     return Err(coded(
                         ErrorCode::UserActive,
                         format!(
-                            "the keyboard or mouse stayed in use for {}s, so KakaoTalk was not raised (needs {}s idle)",
+                            "the keyboard or mouse stayed in use for {}s, so {refused} (needs {}s idle)",
                             super::MAX_IDLE_WAIT.as_secs(),
                             threshold.as_secs_f64()
                         ),
                     ));
                 }
-                super::IdleDecision::Wait => sleep(Duration::from_millis(250)),
+                super::IdleDecision::Wait => {
+                    waited = true;
+                    sleep(Duration::from_millis(250));
+                }
             }
         }
     }
@@ -4347,7 +4382,30 @@ end run
     /// Open a chat-list row from its context menu (`채팅방 열기`). Never falls
     /// through to keys or clicks: a missing menu or item is reported, and a
     /// found menu is always closed with `AXCancel` unless its item was pressed.
+    ///
+    /// While the menu shows (about 0.4 s, most of it macOS closing the menu
+    /// after the press) KakaoTalk has the keyboard: keys typed then are lost,
+    /// and a click elsewhere closes the menu so that the press opens nothing
+    /// (both measured on 26.11). So the menu waits for a pause in typing and
+    /// clicking. The list may reorder meanwhile, so the row must still be the
+    /// chat it was.
     fn open_row_via_context_menu(app: &AXUIElement, row: &AXUIElement) -> Result<()> {
+        let identity = || {
+            let name = chat_list_rows(row).ok()?.pop()?.1?;
+            // Same-name chats differ only in the rest of the row.
+            Some((name, PICKED_DUPLICATE.get().map(|_| row_summary(row))))
+        };
+        let before = identity();
+        let waited = wait_until_idle(
+            || since_key_or_click().or_else(hid_idle_time),
+            "the chat was not opened",
+        )?;
+        if waited && (before.is_none() || identity() != before) {
+            return Err(coded(
+                ErrorCode::UserActive,
+                "the chat list changed while waiting for the keyboard and mouse to be idle, so nothing was opened",
+            ));
+        }
         press_row_menu_item(app, row, OPEN_CHAT_MENU_TITLES, "채팅방 열기")
     }
 
@@ -4370,6 +4428,7 @@ end run
                     .map(|cell| (*cell).clone())
             })
             .unwrap_or_else(|| row.clone());
+        let shown = Instant::now();
         let Some(menu) = show_context_menu(app, &target)? else {
             let stray = if menu_still_open(app) {
                 "; a KakaoTalk menu is showing but could not be read, click elsewhere to close it (never Esc)"
@@ -4381,7 +4440,9 @@ end run
                 format!("the chat-list row's context menu did not appear to Accessibility in time{stray}"),
             ));
         };
+        trace(shown, "row menu found");
         let items = menu_items(&menu);
+        trace(shown, "row menu items read");
         let open: Vec<_> = items
             .iter()
             .filter(|(_, title)| {
@@ -4421,9 +4482,11 @@ end run
         let pressed = item
             .perform_action(&CFString::new(kAXPressAction))
             .map_err(|error| anyhow!("could not press {label}: {error:?}"));
+        trace(shown, "row menu item pressed");
         if menu_still_open(app) {
             let _ = menu.perform_action(&CFString::new("AXCancel"));
         }
+        trace(shown, "row menu closed");
         pressed
     }
 

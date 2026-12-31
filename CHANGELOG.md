@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- **Opening a closed chat no longer swallows what you are typing.** `--open-if-needed` opens the chat from its row's context menu, and while that menu shows (about half a second) macOS gives KakaoTalk the keyboard: keys typed then were lost (they did not reach KakaoTalk either), and a click elsewhere closed the menu so that no chat opened and the command failed after 5 s. The menu now waits until nobody has typed or clicked for `--wait-idle` seconds (`[ax] wait_idle_secs`, default 2, 0 disables); moving the pointer does not count. After 60 s it stops with `user_active` and nothing is opened. If the chat list changed during the wait, it stops the same way instead of opening another chat.
+
 ## [2.0.0] - 2026-12-30
 
 **BREAKING: everything that logged in to Kakao's servers or opened KakaoTalk's database is gone.** openkakao-cli now works only through the official KakaoTalk app (Accessibility) and macOS Notification Center. Most of the removed commands had stopped working on recent KakaoTalk builds.
