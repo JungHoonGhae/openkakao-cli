@@ -691,13 +691,6 @@ impl Rect {
         self.y + self.height
     }
 
-    fn contains(&self, other: &Rect) -> bool {
-        other.x >= self.x
-            && other.y >= self.y
-            && other.right() <= self.right()
-            && other.bottom() <= self.bottom()
-    }
-
     fn overlap(&self, other: &Rect) -> f64 {
         let width = self.right().min(other.right()) - self.x.max(other.x);
         let height = self.bottom().min(other.bottom()) - self.y.max(other.y);
@@ -716,7 +709,7 @@ struct Display {
 /// Where a chat window that was just opened goes so that it is on the display
 /// showing most of the main window: right of the main window, else left of
 /// it, else as near as fits. `None` leaves it alone, which includes a window
-/// already wholly on that display (KakaoTalk put it back where it was last).
+/// already on that display only, so a Mac with one display never moves one.
 /// The size never changes; a window larger than the display keeps its
 /// top-left corner, and so its title bar, visible.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -729,7 +722,12 @@ fn position_on_main_display(
         .iter()
         .filter(|display| display.frame.overlap(main) > 0.0)
         .max_by(|a, b| a.frame.overlap(main).total_cmp(&b.frame.overlap(main)))?;
-    if display.frame.contains(window) {
+    // On this display and no other, even if past an outer edge: KakaoTalk put
+    // it back where the user had it.
+    let elsewhere = displays
+        .iter()
+        .any(|other| other != display && other.frame.overlap(window) > 0.0);
+    if !elsewhere && display.frame.overlap(window) > 0.0 {
         return None;
     }
     let area = display.visible;
@@ -1298,6 +1296,8 @@ mod policy_tests {
         let place = |window: Rect| position_on_main_display(&window, &main, &displays);
         assert_eq!(place(rect(676.0, 435.0, 382.0, 1050.0)), None);
         assert_eq!(place(rect(345.0, 30.0, 380.0, 1860.0)), None);
+        // Past an outer edge, but on no other display.
+        assert_eq!(place(rect(-100.0, 1700.0, 380.0, 640.0)), None);
         // Partly on the other display: brought back whole.
         assert_eq!(
             place(rect(3200.0, 100.0, 380.0, 640.0)),
@@ -4356,7 +4356,7 @@ function run(argv) {
         trace(
             started,
             if moved {
-                "new chat window moved to the main window's display"
+                "new chat window's position set on the main window's display"
             } else {
                 "new chat window could not be moved; left where it opened"
             },
