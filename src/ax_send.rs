@@ -4124,7 +4124,7 @@ function run(argv) {
             // performs without activating (measured). Nothing is raised; if
             // KakaoTalk comes forward anyway, the guard hands focus back.
             focus.watch();
-            open_row_via_context_menu(app, &row)?;
+            open_row_via_context_menu(app, &row, chat_display_name)?;
         }
 
         let deadline = Instant::now() + OPEN_CHAT_TIMEOUT;
@@ -4389,11 +4389,18 @@ end run
     /// (both measured on 26.11). So the menu waits for a pause in typing and
     /// clicking. The list may reorder meanwhile, so the row must still be the
     /// chat it was.
-    fn open_row_via_context_menu(app: &AXUIElement, row: &AXUIElement) -> Result<()> {
+    fn open_row_via_context_menu(
+        app: &AXUIElement,
+        row: &AXUIElement,
+        chat_display_name: &str,
+    ) -> Result<()> {
+        // `None` when the row is not this chat or cannot be read. The rest of
+        // the row tells same-name chats apart; a new message in the chat also
+        // changes it, which only costs a safe retry.
         let identity = || {
             let name = chat_list_rows(row).ok()?.pop()?.1?;
-            // Same-name chats differ only in the rest of the row.
-            Some((name, PICKED_DUPLICATE.get().map(|_| row_summary(row))))
+            let summary = row_summary(row);
+            (name == chat_display_name && summary != UNREADABLE_ROW).then_some(summary)
         };
         let before = identity();
         let waited = wait_until_idle(
@@ -8863,10 +8870,12 @@ end run
         })
     }
 
+    const UNREADABLE_ROW: &str = "(row could not be read)";
+
     /// What tells same-name rows apart for a human: time, preview, pin.
     fn row_summary(row: &AXUIElement) -> String {
         let Ok(node) = snapshot(row) else {
-            return "(row could not be read)".to_string();
+            return UNREADABLE_ROW.to_string();
         };
         // 26.11 says it in the time label ("어제, 핀 설정됨").
         let pinned = node.any(&|n: &AxNode| {
