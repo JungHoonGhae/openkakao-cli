@@ -28,6 +28,9 @@ pub struct AxConfig {
     /// KakaoTalk briefly (default false). `--open-if-needed` enables it.
     #[serde(default)]
     pub open_if_needed: bool,
+    /// Move a chat window this tool opened to the display KakaoTalk's main
+    /// window is on (default true). Windows already open never move.
+    pub open_on_main_display: Option<bool>,
     /// Largest file `local-send-file` accepts, in MiB (default 300).
     pub max_file_mb: Option<u64>,
     /// KakaoTalk login id for `ax-login` (the password stays in the keychain).
@@ -149,6 +152,7 @@ mod tests {
         assert_eq!(config.safety.webhook_timeout_secs, Some(10));
         assert!(!config.safety.allow_insecure_webhooks);
         assert!(!config.ax.open_if_needed);
+        assert!(config.ax.open_on_main_display.is_none());
         assert!(config.ax.wait_idle_secs.is_none());
         assert!(config.ax.max_file_mb.is_none());
     }
@@ -156,10 +160,11 @@ mod tests {
     #[test]
     fn ax_section_parses() {
         let config: OpenKakaoConfig =
-            toml::from_str("[ax]\nwait_idle_secs = 5\nopen_if_needed = true\nmax_file_mb = 50\n")
+            toml::from_str("[ax]\nwait_idle_secs = 5\nopen_if_needed = true\nopen_on_main_display = false\nmax_file_mb = 50\n")
                 .unwrap();
         assert_eq!(config.ax.wait_idle_secs, Some(5));
         assert!(config.ax.open_if_needed);
+        assert_eq!(config.ax.open_on_main_display, Some(false));
         assert_eq!(config.ax.max_file_mb, Some(50));
     }
 }
