@@ -21,8 +21,9 @@ pub struct OpenKakaoConfig {
 /// AX automation (`local-send*`, `ax-read`, `safe-send approve`).
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct AxConfig {
-    /// Seconds of keyboard/mouse idle time required before KakaoTalk may be
-    /// raised (default 2, 0 disables). `--wait-idle` overrides it.
+    /// Seconds without typing or clicking before a closed chat is opened, and
+    /// of keyboard/mouse idle time before KakaoTalk may be raised (default 2,
+    /// 0 disables). `--wait-idle` overrides it.
     pub wait_idle_secs: Option<u64>,
     /// Open a chat that has no open window from the chat list, raising
     /// KakaoTalk briefly (default false). `--open-if-needed` enables it.
