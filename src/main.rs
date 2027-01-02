@@ -188,7 +188,8 @@ enum Commands {
         #[arg(long)]
         unread: bool,
         /// Read only the first N rows of the list (pinned chats first), which
-        /// is faster with many chats; says so when more rows follow
+        /// is faster with many chats, where the whole list can end in
+        /// chat_list_timeout; says so when more rows follow
         #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..))]
         limit: Option<u32>,
     },
