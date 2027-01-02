@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **`ax-chats --limit <N>`** reads only the chat list's first N rows, in KakaoTalk's order (pinned chats first), so the time depends on N and not on how many chats there are. With `--unread` it lists the unread chats among those N rows. When more rows follow, the last line says so; with `--json`, the new fields `limit` and `truncated` do. Without `--limit` the output is unchanged.
+- **`screen_locked`** is the error code when KakaoTalk's main window cannot be found because the Mac's screen is locked; it used to be `main_window_not_visible`. `doctor` reports it too.
+
+### Fixed
+- `ax-chats`, `ax-chats --unread` and `ax-watch` ask KakaoTalk for a third as much per chat-list row. They request only the four attributes they use instead of eleven, skip what is not a chat (columns, anything below a text), and no longer read the whole friends list first when that tab was showing. The output is unchanged. With hundreds of chats on a busy Mac, reading the whole list can still run over the 30-second limit and end in `chat_list_timeout`; use `--limit <N>` then.
+- When KakaoTalk still answers too slowly, they fail with the new error code `chat_list_timeout` and what to do, instead of `unclassified`. A row KakaoTalk did not answer for in time is now this error too; it used to be left out silently.
+
 ## [2.1.0] - 2027-01-01
 
 ### Added

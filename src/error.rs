@@ -12,9 +12,11 @@ pub enum ErrorCode {
     KakaotalkNotRunning,
     KakaotalkSignedOut,
     MainWindowNotVisible,
+    ScreenLocked,
     MainWindowMinimized,
     NotOnAllSpaces,
     ChatListUnavailable,
+    ChatListTimeout,
     ChatWindowNotOpen,
     ChatWindowOnOtherSpace,
     ChatNotFound,
@@ -49,9 +51,11 @@ impl ErrorCode {
             Self::KakaotalkNotRunning => "kakaotalk_not_running",
             Self::KakaotalkSignedOut => "kakaotalk_signed_out",
             Self::MainWindowNotVisible => "main_window_not_visible",
+            Self::ScreenLocked => "screen_locked",
             Self::MainWindowMinimized => "main_window_minimized",
             Self::NotOnAllSpaces => "kakaotalk_not_on_all_spaces",
             Self::ChatListUnavailable => "chat_list_unavailable",
+            Self::ChatListTimeout => "chat_list_timeout",
             Self::ChatWindowNotOpen => "chat_window_not_open",
             Self::ChatWindowOnOtherSpace => "chat_window_on_other_space",
             Self::ChatNotFound => "chat_not_found",
@@ -101,7 +105,11 @@ impl ErrorCode {
                  client) has run while it was showing: view that desktop once, then re-run from \
                  anywhere. Only if `openkakao-cli doctor` says this macOS lacks that lookup, \
                  assign KakaoTalk to All Desktops: `openkakao-cli init --all-spaces` (Dock → \
-                 Options → Assign To → All Desktops)."
+                 Options → Assign To → All Desktops). If the display is asleep, wake it and re-run."
+            }
+            Self::ScreenLocked => {
+                "Unlock the Mac (log in at its screen), then re-run. While the screen is locked, \
+                 macOS shows KakaoTalk's windows to no other app."
             }
             Self::MainWindowMinimized => {
                 "Un-minimize KakaoTalk's main window yourself (click its Dock icon); restoring it \
@@ -114,6 +122,14 @@ impl ErrorCode {
             }
             Self::ChatListUnavailable => {
                 "Switch KakaoTalk's main window to the Chats tab and re-run `openkakao-cli doctor`."
+            }
+            Self::ChatListTimeout => {
+                "Nothing was changed and no partial list was returned. `ax-chats --limit <N>` \
+                 reads only the first N rows. Otherwise re-run once; if it happens \
+                 again, show KakaoTalk's main window on the desktop you are viewing and re-run. \
+                 For one chat, `openkakao-cli ax-read \"<exact chat name>\"` does not read the \
+                 list while that chat's window is open. OPENKAKAO_CLI_DEBUG=1 prints how many \
+                 rows and reads it took."
             }
             Self::ChatWindowNotOpen => {
                 "Open the chat window in KakaoTalk once and keep it open: open windows are read and \
@@ -385,6 +401,8 @@ mod coded_tests {
         assert!(ErrorCode::MainWindowNotVisible
             .fix()
             .contains("All Desktops"));
+        assert_eq!(ErrorCode::ScreenLocked.as_str(), "screen_locked");
+        assert!(ErrorCode::ScreenLocked.fix().contains("Unlock"));
         assert!(ErrorCode::ChatNotFound.fix().contains("repaints"));
         assert_eq!(
             ErrorCode::ChatWindowOnOtherSpace.as_str(),

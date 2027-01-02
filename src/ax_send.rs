@@ -2429,7 +2429,7 @@ mod imp {
     use std::time::{Duration, Instant};
 
     use accessibility::{AXAttribute, AXUIElement, AXUIElementAttributes};
-    use accessibility_sys::kAXPressAction;
+    use accessibility_sys::{kAXErrorCannotComplete, kAXPressAction};
     use accessibility_sys::{
         kAXValueTypeCGPoint, kAXValueTypeCGSize, AXIsProcessTrusted,
         AXUIElementCopyElementAtPosition, AXUIElementCopyMultipleAttributeValues,
@@ -2938,6 +2938,56 @@ mod imp {
     }
 
     fn find_main_window(app: &AXUIElement) -> Result<AXUIElement> {
+        locate_main_window(app).map_err(|error| {
+            // A locked screen hides every window, so none of the reasons a
+            // missing one usually has applies.
+            if matches!(
+                error_code(&error),
+                None | Some(ErrorCode::MainWindowNotVisible)
+            ) && screen_locked()
+            {
+                coded(
+                    ErrorCode::ScreenLocked,
+                    "the Mac's screen is locked, so KakaoTalk's windows cannot be read",
+                )
+            } else {
+                error
+            }
+        })
+    }
+
+    /// Whether the login session's screen is locked. `false` when macOS does
+    /// not say: the key exists only while it is locked.
+    fn screen_locked() -> bool {
+        use core_foundation::dictionary::{CFDictionary, CFDictionaryRef};
+        #[link(name = "CoreGraphics", kind = "framework")]
+        extern "C" {
+            fn CGSessionCopyCurrentDictionary() -> CFDictionaryRef;
+        }
+        let session = unsafe { CGSessionCopyCurrentDictionary() };
+        if session.is_null() {
+            return false;
+        }
+        let session: CFDictionary<CFString, CFType> =
+            unsafe { CFDictionary::wrap_under_create_rule(session) };
+        session_says_locked(&session)
+    }
+
+    fn session_says_locked(
+        session: &core_foundation::dictionary::CFDictionary<CFString, CFType>,
+    ) -> bool {
+        session
+            .find(CFString::from_static_string("CGSSessionScreenIsLocked"))
+            .is_some_and(|value| {
+                value.downcast::<CFBoolean>().is_some_and(bool::from)
+                    || value
+                        .downcast::<core_foundation::number::CFNumber>()
+                        .and_then(|number| number.to_i64())
+                        .is_some_and(|number| number != 0)
+            })
+    }
+
+    fn locate_main_window(app: &AXUIElement) -> Result<AXUIElement> {
         let windows = listed_windows(app)?;
         let listed_meta: Vec<ax_tree::AxWindowSnapshot> =
             windows.iter().map(|w| window_metadata(app, w)).collect();
@@ -3062,6 +3112,15 @@ mod imp {
     /// attributes come back as error placeholders in the same call
     /// (`options = 0`), so they cost nothing extra and fail their downcast.
     fn copy_attributes(element: &AXUIElement, names: &[&str]) -> Option<CFArray<CFType>> {
+        try_copy_attributes(element, names).ok()
+    }
+
+    /// [`copy_attributes`], keeping the error that says whether the call timed
+    /// out.
+    fn try_copy_attributes(
+        element: &AXUIElement,
+        names: &[&str],
+    ) -> Result<CFArray<CFType>, accessibility_sys::AXError> {
         let names = CFArray::from_CFTypes(
             &names
                 .iter()
@@ -3077,8 +3136,32 @@ mod imp {
                 &mut values_ref,
             )
         };
-        (err == 0 && !values_ref.is_null())
-            .then(|| unsafe { CFArray::<CFType>::wrap_under_create_rule(values_ref) })
+        if err != 0 || values_ref.is_null() {
+            return Err(err);
+        }
+        Ok(unsafe { CFArray::<CFType>::wrap_under_create_rule(values_ref) })
+    }
+
+    fn is_array(values: &CFArray<CFType>, index: isize) -> bool {
+        values.get(index).is_some_and(|value| {
+            value
+                .downcast::<CFArray<*const std::ffi::c_void>>()
+                .is_some()
+        })
+    }
+
+    fn point_in(values: &CFArray<CFType>, index: isize) -> Option<CGPoint> {
+        let value = values.get(index)?;
+        let mut point = CGPoint::new(0.0, 0.0);
+        (value.type_of() == unsafe { AXValueGetTypeID() }
+            && unsafe {
+                AXValueGetValue(
+                    value.as_CFTypeRef() as AXValueRef,
+                    kAXValueTypeCGPoint,
+                    (&mut point as *mut CGPoint).cast(),
+                )
+            })
+        .then_some(point)
     }
 
     fn string_in(values: &CFArray<CFType>, index: isize) -> Option<String> {
@@ -3926,18 +4009,10 @@ function run(argv) {
     /// active; the Friends tab renders an `AXOutline` instead. Pressing the
     /// tab is an element-scoped AX action and does not raise KakaoTalk.
     ///
-    /// Returns the snapshot to use afterward (re-taken only if the tab was
-    /// pressed). `shallow` skips the table's rows, which is all `open_chat`
-    /// needs; `ax-watch` asks for the full tree.
-    fn ensure_chatrooms_tab(main_window: &AXUIElement, shallow: bool) -> Result<AxNode> {
-        let take = |window: &AXUIElement| {
-            if shallow {
-                snapshot_shallow(window)
-            } else {
-                snapshot(window)
-            }
-        };
-        let snap = take(main_window)?;
+    /// Returns the shallow snapshot to use afterward (re-taken only if the tab
+    /// was pressed); the table's rows are read separately.
+    fn ensure_chatrooms_tab(main_window: &AXUIElement) -> Result<AxNode> {
+        let snap = snapshot_shallow(main_window)?;
         if snap.find_first("AXTable").is_some() {
             return Ok(snap);
         }
@@ -3949,7 +4024,7 @@ function run(argv) {
         {
             let _ = tab.element.perform_action(&CFString::new(kAXPressAction));
             sleep(Duration::from_millis(400));
-            return take(main_window);
+            return snapshot_shallow(main_window);
         }
         Ok(snap)
     }
@@ -4199,7 +4274,7 @@ function run(argv) {
         focus.watch();
         let main_frame = shown_main_frame(app);
         let main_window = find_or_show_main_window(app)?;
-        let snap = ensure_chatrooms_tab(&main_window, true)?;
+        let snap = ensure_chatrooms_tab(&main_window)?;
         let table = snap.find_first("AXTable").ok_or_else(|| {
             coded(
                 ErrorCode::ChatListUnavailable,
@@ -4789,8 +4864,10 @@ end run
             Ok(window) => return Ok(window),
             Err(error) => error,
         };
-        if error_code(&error) != Some(ErrorCode::MainWindowNotVisible)
-            || !show_main_window_via_menu_bar(app)
+        if !matches!(
+            error_code(&error),
+            Some(ErrorCode::MainWindowNotVisible | ErrorCode::ScreenLocked)
+        ) || !show_main_window_via_menu_bar(app)
         {
             return Err(error);
         }
@@ -8421,12 +8498,12 @@ end run
         main_window: &AXUIElement,
         chat_display_name: &str,
     ) -> Result<(ChatSearch, AXUIElement)> {
-        ensure_chatrooms_tab(main_window, true)?;
+        ensure_chatrooms_tab(main_window)?;
         // Right after another search closed, the list is still restoring and
         // a new search would read its rows (see restored_chat_list).
         let snap = match restored_chat_list(main_window) {
             Some(snap) => snap,
-            None => ensure_chatrooms_tab(main_window, true)?,
+            None => ensure_chatrooms_tab(main_window)?,
         };
         let (search, rows) =
             filter_chat_list(main_window, &snap, chat_display_name).ok_or_else(|| {
@@ -9122,33 +9199,107 @@ end run
     /// (main window → chatrooms tab → AXTable → AXRow), but only reads each
     /// row instead of selecting it — so nothing is opened and no unread state
     /// changes. Rows with no readable name are skipped.
-    pub fn scrape_chat_list() -> Result<Vec<ChatListRow>> {
+    ///
+    /// `limit` reads only the first that many rows; the flag says whether
+    /// there are more.
+    pub fn scrape_chat_list(limit: Option<usize>) -> Result<(Vec<ChatListRow>, bool)> {
         let pid = find_kakaotalk_pid()?;
         ensure_ax_permission()?;
         let app = bounded_application(pid)?;
         let main_window = find_main_window(&app)?;
-        let snap = ensure_chatrooms_tab(&main_window, false)?;
+        let snap = ensure_chatrooms_tab(&main_window).map_err(chat_list_timeout)?;
         let table = snap
             .find_first("AXTable")
             .ok_or_else(|| anyhow!("could not find chat list table in KakaoTalk's AX tree"))?;
 
-        let mut rows = Vec::new();
-        table.find_all("AXRow", &mut rows);
+        let mut source = LiveChatList {
+            started_at: Instant::now(),
+            reads: 0,
+        };
+        let read = ax_tree::read_chat_list(&mut source, &table.element, limit);
+        trace(
+            source.started_at,
+            &format!(
+                "chat list: {} chats in {} reads",
+                read.as_ref().map_or(0, |(rows, _)| rows.len()),
+                source.reads
+            ),
+        );
+        let (rows, truncated) = read?;
+        Ok((rows.into_iter().map(list_row).collect(), truncated))
+    }
 
-        Ok(rows.into_iter().filter_map(chat_row).collect())
+    /// Finding the chat list fails only when a window snapshot runs over its
+    /// budget, which has no code of its own because other commands also take
+    /// snapshots after a send.
+    fn chat_list_timeout(error: anyhow::Error) -> anyhow::Error {
+        coded(ErrorCode::ChatListTimeout, format!("{error:#}"))
+    }
+
+    /// The running KakaoTalk's chat list, within one snapshot's time limit.
+    struct LiveChatList {
+        started_at: Instant,
+        reads: usize,
+    }
+
+    impl ax_tree::ChatListSource for LiveChatList {
+        type Element = AXUIElement;
+
+        fn read(
+            &mut self,
+            element: &AXUIElement,
+            attributes: &[&str],
+        ) -> Result<ax_tree::ChatListNode<AXUIElement>, ax_tree::ChatListReadError> {
+            self.reads += 1;
+            let values = try_copy_attributes(element, attributes).map_err(|error| {
+                if error == kAXErrorCannotComplete {
+                    ax_tree::ChatListReadError::NoAnswer
+                } else {
+                    ax_tree::ChatListReadError::Unreadable
+                }
+            })?;
+            let mut node = ax_tree::ChatListNode {
+                role: String::new(),
+                value: None,
+                y: None,
+                children: Vec::new(),
+            };
+            for (index, name) in (0..).zip(attributes) {
+                match *name {
+                    "AXRole" => node.role = string_in(&values, index).unwrap_or_default(),
+                    "AXValue" => node.value = string_in(&values, index),
+                    "AXPosition" => node.y = point_in(&values, index).map(|point| point.y),
+                    // A table without `AXRows` must not read as an empty list.
+                    "AXRows" if !is_array(&values, index) => {
+                        return Err(ax_tree::ChatListReadError::Unreadable)
+                    }
+                    "AXChildren" | "AXRows" => node.children = children_in(&values, index),
+                    _ => {}
+                }
+            }
+            Ok(node)
+        }
+
+        fn out_of_time(&self) -> bool {
+            self.started_at.elapsed() >= SNAPSHOT_MAX_DURATION
+        }
     }
 
     /// One chat-list row's name, unread badge, time and preview. Rows we
     /// can't name are `None`.
     fn chat_row(row: &AxNode) -> Option<ChatListRow> {
-        ax_tree::chat_row(&row.to_tree_node()).map(|data| ChatListRow {
+        ax_tree::chat_row(&row.to_tree_node()).map(list_row)
+    }
+
+    fn list_row(data: ax_tree::ChatListRowData) -> ChatListRow {
+        ChatListRow {
             name: data.name,
             unread: data.unread,
             members: data.members,
             preview: data.preview,
             timestamp: data.timestamp,
             unread_unparsed: data.unread_unparsed,
-        })
+        }
     }
 
     const UNREADABLE_ROW: &str = "(row could not be read)";
@@ -9666,7 +9817,10 @@ end run
                 return checks;
             }
             Err(error) => {
-                checks.push(check("KakaoTalk sign-in", Pass, "signed in", None));
+                // Behind a locked screen the sign-in window is hidden too.
+                if error_code(&error) != Some(ErrorCode::ScreenLocked) {
+                    checks.push(check("KakaoTalk sign-in", Pass, "signed in", None));
+                }
                 let mut main = failed("Main window", &error);
                 let visible = app.windows().map(|windows| windows.len()).unwrap_or(0);
                 if let Some((total, onscreen)) = cg_window_counts(pid) {
@@ -9951,6 +10105,37 @@ end run
             // AX/CGEvent automation tools (also what kakaocli's AXHelpers uses).
             assert_eq!(RETURN_KEYCODE, 36);
         }
+
+        #[test]
+        fn an_exceeded_snapshot_budget_in_ax_chats_is_chat_list_timeout() {
+            let mut budget = SnapshotBudget::new();
+            budget.exhausted = true;
+            let error = chat_list_timeout(budget.check().unwrap_err());
+            assert_eq!(error_code(&error), Some(ErrorCode::ChatListTimeout));
+            assert!(error.to_string().contains("safety budget"));
+        }
+
+        #[test]
+        fn only_an_explicit_key_says_the_screen_is_locked() {
+            use core_foundation::dictionary::CFDictionary;
+            use core_foundation::number::CFNumber;
+            let session = |pairs: &[(&'static str, CFType)]| {
+                let pairs: Vec<(CFString, CFType)> = pairs
+                    .iter()
+                    .map(|(key, value)| (CFString::from_static_string(key), value.clone()))
+                    .collect();
+                session_says_locked(&CFDictionary::from_CFType_pairs(&pairs))
+            };
+            let key = "CGSSessionScreenIsLocked";
+            assert!(!session(&[]));
+            assert!(!session(&[(
+                "kCGSSessionOnConsoleKey",
+                CFBoolean::true_value().as_CFType()
+            )]));
+            assert!(!session(&[(key, CFBoolean::false_value().as_CFType())]));
+            assert!(session(&[(key, CFBoolean::true_value().as_CFType())]));
+            assert!(session(&[(key, CFNumber::from(1).as_CFType())]));
+        }
     }
 } // mod imp
 
@@ -10172,7 +10357,7 @@ mod stub {
         pub unread_unparsed: bool,
     }
 
-    pub fn scrape_chat_list() -> Result<Vec<ChatListRow>> {
+    pub fn scrape_chat_list(_limit: Option<usize>) -> Result<(Vec<ChatListRow>, bool)> {
         Err(anyhow!(
             "ax-watch (AX automation) is only supported on macOS"
         ))

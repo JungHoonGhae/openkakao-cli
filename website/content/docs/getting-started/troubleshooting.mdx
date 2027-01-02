@@ -18,6 +18,8 @@ With `--json`, every failure has a stable `code`, a `fix`, and a `disposition` t
 | `kakaotalk_not_running` | KakaoTalk is not running | Start it |
 | `kakaotalk_signed_out` | KakaoTalk is signed out | Sign in, or run `openkakao-cli ax-login` once |
 | `login_rejected` | KakaoTalk refused the password `ax-login` used | Do not retry. Sign in by hand and correct the keychain item |
+| `screen_locked` | The Mac's screen is locked, so KakaoTalk's windows cannot be read | Unlock the Mac |
+| `chat_list_timeout` | KakaoTalk answered too slowly to read the chat list, so no partial list was returned | Add `--limit <N>` to read only the first N rows, or run it again. If it repeats, show KakaoTalk's main window on the desktop you are viewing |
 | `chat_window_not_open` | The chat has no open window | Open it, or add `--open-if-needed` |
 | `chat_not_found` | No chat has that exact name | Copy the name from KakaoTalk; spaces count |
 | `chat_ambiguous` | Several chats have the same name | Choose one with `--pick <N>` |

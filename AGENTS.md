@@ -13,6 +13,7 @@ connects to Kakao's servers and never opens KakaoTalk's database. AX writes are
 ```bash
 # Read chats through the KakaoTalk window
 openkakao-cli ax-chats --unread --json
+openkakao-cli ax-chats --limit 20 --json   # only the first 20 rows
 openkakao-cli ax-read "chat name" -n 30 --json
 openkakao-cli ax-search "chat name" "keyword" --json
 
@@ -209,8 +210,8 @@ an action only when `retry` is `safe`; otherwise inspect KakaoTalk (or
 
 Branch on `code`, which stays stable; uncoded errors use `"unclassified"`.
 Show `fix` to the human. Codes: `accessibility_not_granted`,
-`kakaotalk_not_running`, `kakaotalk_signed_out`, `main_window_not_visible`,
-`main_window_minimized`, `kakaotalk_not_on_all_spaces`, `chat_list_unavailable`,
+`kakaotalk_not_running`, `kakaotalk_signed_out`, `main_window_not_visible`, `screen_locked`,
+`main_window_minimized`, `kakaotalk_not_on_all_spaces`, `chat_list_unavailable`, `chat_list_timeout`,
 `chat_window_not_open`, `chat_window_on_other_space`, `chat_not_found`, `chat_list_filtered`,
 `chat_ambiguous`, `send_button_missing`, `menu_not_found`, `staging_conflict`,
 `composer_busy`, `chat_dialog_open`, `delete_unavailable`, `message_not_found`,
