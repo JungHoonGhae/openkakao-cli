@@ -64,7 +64,7 @@ struct Cli {
         long,
         global = true,
         value_name = "SECS",
-        help = "AX: keyboard/mouse idle seconds required before a --fallback-keys route raises KakaoTalk (default 2, 0 disables)"
+        help = "AX: seconds without typing or clicking before a closed chat is opened, and without any keyboard/mouse use before a --fallback-keys route raises KakaoTalk (default 2, 0 disables)"
     )]
     wait_idle: Option<u64>,
     #[arg(
@@ -183,8 +183,14 @@ enum Commands {
     /// List the chat list's rows (name, unread count, members, time,
     /// preview), read-only; --unread keeps chats with unread messages
     AxChats {
+        /// Only chats with unread messages; with --limit, only those among
+        /// the first N rows
         #[arg(long)]
         unread: bool,
+        /// Read only the first N rows of the list (pinned chats first), which
+        /// is faster with many chats; says so when more rows follow
+        #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..))]
+        limit: Option<u32>,
     },
     /// Mark one chat read with KakaoTalk's own 읽음 처리, without opening it
     /// (found through KakaoTalk's chat search by exact name; --pick for
@@ -640,6 +646,7 @@ fn run(cli: Cli) -> Result<()> {
         pick: cli.pick,
         discard_draft: cli.discard_draft,
         skip_allowlist: cli.dangerously_skip_allowlist,
+        open_on_main_display: config.ax.open_on_main_display.unwrap_or(true),
     });
     ax_send::set_allowed_send_chats(config.safety.allowed_send_chats.clone());
     let json = cli.json;
@@ -755,8 +762,8 @@ fn run(cli: Cli) -> Result<()> {
                 json,
             })?
         }
-        Commands::AxChats { unread } => {
-            let rows = ax_send::scrape_chat_list()?;
+        Commands::AxChats { unread, limit } => {
+            let (rows, truncated) = ax_send::scrape_chat_list(limit.map(|n| n as usize))?;
             let unparsed = rows.iter().filter(|row| row.unread_unparsed).count();
             if let Some(warning) = openkakao_cli::ax_tree::unparsed_unread_warning(unparsed) {
                 eprintln!("{warning}");
@@ -766,23 +773,7 @@ fn run(cli: Cli) -> Result<()> {
                 .filter(|row| !unread || row.unread > 0)
                 .collect();
             if json {
-                let items: Vec<_> = rows
-                    .iter()
-                    .map(|r| {
-                        serde_json::json!({
-                            "name": r.name,
-                            "unread": r.unread,
-                            "members": r.members,
-                            "time": r.timestamp,
-                            "preview": r.preview,
-                        })
-                    })
-                    .collect();
-                util::output_untrusted_json(&serde_json::json!({
-                    "content_trust": "untrusted_external",
-                    "untrusted_fields": ["chats[].name", "chats[].preview"],
-                    "chats": items,
-                }))?;
+                util::output_untrusted_json(&chats_json(&rows, limit, truncated))?;
             } else {
                 let mut lines = Vec::new();
                 for r in &rows {
@@ -794,7 +785,7 @@ fn run(cli: Cli) -> Result<()> {
                         util::escape_terminal_text(&util::truncate(&r.preview, 50))
                     ));
                 }
-                lines.push(format!("\n{} chats", rows.len()));
+                lines.push(chats_footer(rows.len(), limit, truncated));
                 util::output_untrusted_text(&lines.join("\n"));
             }
         }
@@ -1206,9 +1197,97 @@ fn run(cli: Cli) -> Result<()> {
     Ok(())
 }
 
+/// `ax-chats --json`. `limit` and `truncated` appear only with `--limit`.
+fn chats_json(
+    rows: &[ax_send::ChatListRow],
+    limit: Option<u32>,
+    truncated: bool,
+) -> serde_json::Value {
+    let items: Vec<_> = rows
+        .iter()
+        .map(|r| {
+            serde_json::json!({
+                "name": r.name,
+                "unread": r.unread,
+                "members": r.members,
+                "time": r.timestamp,
+                "preview": r.preview,
+            })
+        })
+        .collect();
+    let mut output = serde_json::json!({
+        "content_trust": "untrusted_external",
+        "untrusted_fields": ["chats[].name", "chats[].preview"],
+        "chats": items,
+    });
+    if let Some(limit) = limit {
+        output["limit"] = limit.into();
+        output["truncated"] = truncated.into();
+    }
+    output
+}
+
+/// The last line of `ax-chats`.
+fn chats_footer(count: usize, limit: Option<u32>, truncated: bool) -> String {
+    match limit {
+        Some(limit) if truncated => format!(
+            "\n{count} chats (only the first {limit} rows were read; more follow, raise --limit to see them)"
+        ),
+        _ => format!("\n{count} chats"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ax_chats_limit_must_be_a_positive_number() {
+        let parse = |args: &[&str]| {
+            Cli::try_parse_from(["openkakao-cli", "ax-chats"].iter().chain(args).copied())
+        };
+        for bad in ["0", "-1", "many", "", "1.5"] {
+            assert!(parse(&["--limit", bad]).is_err(), "{bad:?}");
+        }
+        let cli = parse(&["--unread", "--limit", "20"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Commands::AxChats {
+                unread: true,
+                limit: Some(20)
+            }
+        ));
+        let cli = parse(&[]).unwrap();
+        assert!(matches!(cli.command, Commands::AxChats { limit: None, .. }));
+    }
+
+    #[test]
+    fn ax_chats_says_a_limited_list_is_cut_and_keeps_the_plain_json() {
+        let rows = [ax_send::ChatListRow {
+            name: "Room-A".to_string(),
+            unread: 2,
+            members: None,
+            preview: "Synthetic preview".to_string(),
+            timestamp: "어제".to_string(),
+            unread_unparsed: false,
+        }];
+        let plain = serde_json::json!({
+            "content_trust": "untrusted_external",
+            "untrusted_fields": ["chats[].name", "chats[].preview"],
+            "chats": [{"name": "Room-A", "unread": 2, "members": null,
+                       "time": "어제", "preview": "Synthetic preview"}],
+        });
+        assert_eq!(chats_json(&rows, None, false), plain);
+        for truncated in [true, false] {
+            let json = chats_json(&rows, Some(1), truncated);
+            assert_eq!(json["limit"], 1);
+            assert_eq!(json["truncated"], truncated);
+            assert_eq!(json["chats"], plain["chats"]);
+        }
+        assert_eq!(chats_footer(1, None, false), "\n1 chats");
+        assert_eq!(chats_footer(1, Some(5), false), "\n1 chats");
+        assert!(chats_footer(1, Some(5), true).contains("first 5 rows"));
+    }
     use crate::commands::watch::{
         build_webhook_signature, parse_webhook_header, validate_webhook_url, watch_hook_matches,
         WatchHookConfig, WatchMessageEvent, WebhookFormat,

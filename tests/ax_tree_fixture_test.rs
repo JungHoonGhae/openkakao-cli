@@ -488,8 +488,22 @@ fn read_counted(
     window: &AxTreeNode,
     counts: &mut CountingList,
 ) -> anyhow::Result<Vec<ChatListRowData>> {
+    let (rows, truncated) = read_limited(window, counts, None)?;
+    assert!(!truncated);
+    Ok(rows)
+}
+
+fn read_limited(
+    window: &AxTreeNode,
+    counts: &mut CountingList,
+    limit: Option<usize>,
+) -> anyhow::Result<(Vec<ChatListRowData>, bool)> {
     let table = window.find_first("AXTable").unwrap();
-    read_chat_list(&mut Counted(counts, std::marker::PhantomData), &table)
+    read_chat_list(
+        &mut Counted(counts, std::marker::PhantomData),
+        &table,
+        limit,
+    )
 }
 
 /// What the whole-window reader returned.
@@ -623,5 +637,46 @@ fn an_unfinished_chat_list_is_an_error_not_a_shorter_list() {
         .unwrap_err(),
     );
     assert_eq!(json["error"]["code"], "chat_list_timeout");
-    assert!(json["error"]["fix"].as_str().unwrap().contains("Re-run"));
+    assert!(json["error"]["fix"].as_str().unwrap().contains("--limit"));
+}
+
+/// `--limit N` reads the first N rows and nothing of the ones below them.
+#[test]
+fn a_limited_chat_list_costs_its_limit_not_the_list() {
+    let short = long_chat_list(60);
+    let long = long_chat_list(600);
+    let whole = read_counted(&long, &mut CountingList::default()).unwrap();
+    let mut reads = Vec::new();
+    for limit in [6, 12, 24] {
+        let mut counts = CountingList::default();
+        let (rows, truncated) = read_limited(&long, &mut counts, Some(limit)).unwrap();
+        assert_eq!(rows, whole[..limit]);
+        assert!(truncated);
+
+        let mut same = CountingList::default();
+        read_limited(&short, &mut same, Some(limit)).unwrap();
+        assert_eq!(same.reads, counts.reads);
+        // Time for exactly these reads is enough; the rest is never asked for.
+        let mut exact = CountingList {
+            out_of_time_after: Some(counts.reads),
+            ..Default::default()
+        };
+        assert!(read_limited(&long, &mut exact, Some(limit)).is_ok());
+        println!("600 rows, limit {limit}: {} reads", counts.reads);
+        reads.push(counts.reads);
+    }
+    // One read lists the rows; the rest grows with the limit.
+    assert_eq!(reads[1] - 1, 2 * (reads[0] - 1));
+    assert_eq!(reads[2] - 1, 4 * (reads[0] - 1));
+}
+
+#[test]
+fn a_limit_the_list_does_not_exceed_is_not_truncated() {
+    let window = long_chat_list(12);
+    let whole = read_counted(&window, &mut CountingList::default()).unwrap();
+    for (limit, count, cut) in [(11, 11, true), (12, 12, false), (50, 12, false)] {
+        let (rows, truncated) =
+            read_limited(&window, &mut CountingList::default(), Some(limit)).unwrap();
+        assert_eq!((rows.as_slice(), truncated), (&whole[..count], cut));
+    }
 }

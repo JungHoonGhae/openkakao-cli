@@ -13,6 +13,7 @@ connects to Kakao's servers and never opens KakaoTalk's database. AX writes are
 ```bash
 # Read chats through the KakaoTalk window
 openkakao-cli ax-chats --unread --json
+openkakao-cli ax-chats --limit 20 --json   # only the first 20 rows
 openkakao-cli ax-read "chat name" -n 30 --json
 openkakao-cli ax-search "chat name" "keyword" --json
 
@@ -83,7 +84,13 @@ foreground app:
   preview's `1개 전송` / `Send 1 files`.
 - Opening a closed chat (`--open-if-needed`): `AXShowMenu` on the chat-list row
   and `AXPress` `채팅방 열기`. A hidden main window is shown with `AXPress` on
-  the menu bar's `창 > 채팅`.
+  the menu bar's `창 > 채팅`. While the row's menu shows (about 0.5 s) KakaoTalk
+  has the keyboard and typed keys are lost, so it waits until nobody has typed
+  or clicked for `--wait-idle` seconds (default 2, at most 60 s, then
+  `user_active`). The new window is then moved (`AXPosition` only) beside the main
+  window when it opened on another display; `[ax] open_on_main_display =
+  false` leaves it. Windows that were already open are never moved, and the
+  Space cannot be chosen.
 - Windows on another Space: `AXWindows` lists only the active Space, so the
   window lookups also read the app's `AXFocusedWindow`/`AXMainWindow` (not
   filtered by Space) and, when the window is still missing, find it with the
@@ -203,7 +210,7 @@ an action only when `retry` is `safe`; otherwise inspect KakaoTalk (or
 
 Branch on `code`, which stays stable; uncoded errors use `"unclassified"`.
 Show `fix` to the human. Codes: `accessibility_not_granted`,
-`kakaotalk_not_running`, `kakaotalk_signed_out`, `main_window_not_visible`,
+`kakaotalk_not_running`, `kakaotalk_signed_out`, `main_window_not_visible`, `screen_locked`,
 `main_window_minimized`, `kakaotalk_not_on_all_spaces`, `chat_list_unavailable`, `chat_list_timeout`,
 `chat_window_not_open`, `chat_window_on_other_space`, `chat_not_found`, `chat_list_filtered`,
 `chat_ambiguous`, `send_button_missing`, `menu_not_found`, `staging_conflict`,

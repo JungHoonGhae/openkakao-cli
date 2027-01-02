@@ -479,6 +479,9 @@ pub(crate) struct AxPolicy {
     /// `--dangerously-skip-allowlist`: a chat outside the allowlist needs no
     /// device-owner authentication (`--pick` still does).
     pub skip_allowlist: bool,
+    /// `[ax] open_on_main_display`: move a chat window this tool opened to the
+    /// display KakaoTalk's main window is on.
+    pub open_on_main_display: bool,
 }
 
 pub(crate) const DEFAULT_WAIT_IDLE: std::time::Duration = std::time::Duration::from_secs(2);
@@ -492,6 +495,7 @@ impl Default for AxPolicy {
             pick: None,
             discard_draft: false,
             skip_allowlist: false,
+            open_on_main_display: true,
         }
     }
 }
@@ -663,6 +667,81 @@ fn is_login_window_title(title: &str) -> bool {
 fn frame_center(x: f64, y: f64, width: f64, height: f64) -> Option<(f64, f64)> {
     let finite = [x, y, width, height].iter().all(|value| value.is_finite());
     (finite && width >= 1.0 && height >= 1.0).then(|| (x + width / 2.0, y + height / 2.0))
+}
+
+/// A rectangle in global display points (top-left origin, so displays above
+/// or left of the main one have negative coordinates; a display's scale
+/// factor does not matter here).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Rect {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+impl Rect {
+    fn right(&self) -> f64 {
+        self.x + self.width
+    }
+
+    fn bottom(&self) -> f64 {
+        self.y + self.height
+    }
+
+    fn overlap(&self, other: &Rect) -> f64 {
+        let width = self.right().min(other.right()) - self.x.max(other.x);
+        let height = self.bottom().min(other.bottom()) - self.y.max(other.y);
+        width.max(0.0) * height.max(0.0)
+    }
+}
+
+/// One display: all of it, and the part the menu bar and the Dock leave free.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Display {
+    frame: Rect,
+    visible: Rect,
+}
+
+/// Where a chat window that was just opened goes so that it is on the display
+/// showing most of the main window: right of the main window, else left of
+/// it, else as near as fits. `None` leaves it alone, which includes a window
+/// already on that display only, so a Mac with one display never moves one.
+/// The size never changes; a window larger than the display keeps its
+/// top-left corner, and so its title bar, visible.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn position_on_main_display(
+    window: &Rect,
+    main: &Rect,
+    displays: &[Display],
+) -> Option<(f64, f64)> {
+    let display = displays
+        .iter()
+        .filter(|display| display.frame.overlap(main) > 0.0)
+        .max_by(|a, b| a.frame.overlap(main).total_cmp(&b.frame.overlap(main)))?;
+    // On this display and no other, even if past an outer edge: KakaoTalk put
+    // it back where the user had it.
+    let elsewhere = displays
+        .iter()
+        .any(|other| other != display && other.frame.overlap(window) > 0.0);
+    if !elsewhere && display.frame.overlap(window) > 0.0 {
+        return None;
+    }
+    let area = display.visible;
+    let beside = if main.right() + window.width <= area.right() {
+        main.right()
+    } else if main.x - window.width >= area.x {
+        main.x - window.width
+    } else {
+        area.right() - window.width
+    };
+    Some((
+        beside.max(area.x),
+        main.y.min(area.bottom() - window.height).max(area.y),
+    ))
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -1155,6 +1234,99 @@ mod policy_tests {
         assert_eq!(frame_center(-1920.0, 0.0, 10.0, 10.0), Some((-1915.0, 5.0)));
         assert_eq!(frame_center(0.0, 0.0, 0.0, 10.0), None);
         assert_eq!(frame_center(f64::NAN, 0.0, 10.0, 10.0), None);
+    }
+
+    fn rect(x: f64, y: f64, width: f64, height: f64) -> Rect {
+        Rect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    /// A display with a 30 pt menu bar.
+    fn display(x: f64, y: f64, width: f64, height: f64) -> Display {
+        Display {
+            frame: rect(x, y, width, height),
+            visible: rect(x, y + 30.0, width, height - 30.0),
+        }
+    }
+
+    #[test]
+    fn opened_window_goes_beside_the_main_window_on_its_display() {
+        let displays = [
+            display(0.0, 0.0, 3360.0, 1890.0),
+            display(3360.0, 0.0, 2560.0, 1440.0),
+        ];
+        let opened = rect(676.0, 435.0, 382.0, 1050.0);
+        let place = |main: Rect| position_on_main_display(&opened, &main, &displays);
+        // Right of the main window, tops aligned.
+        assert_eq!(
+            place(rect(3400.0, 100.0, 402.0, 900.0)),
+            Some((3802.0, 100.0))
+        );
+        // No room on the right: left of it.
+        assert_eq!(
+            place(rect(5500.0, 100.0, 402.0, 900.0)),
+            Some((5118.0, 100.0))
+        );
+        // No room on either side: still wholly on the display.
+        assert_eq!(
+            place(rect(3400.0, 100.0, 2500.0, 900.0)),
+            Some((5538.0, 100.0))
+        );
+        // A low main window: moved up until the bottom fits.
+        assert_eq!(
+            place(rect(3400.0, 800.0, 402.0, 600.0)),
+            Some((3802.0, 390.0))
+        );
+        // The display showing most of the main window wins.
+        assert_eq!(place(rect(3000.0, 100.0, 402.0, 900.0)), None);
+        assert!(place(rect(3300.0, 100.0, 402.0, 900.0)).is_some());
+    }
+
+    #[test]
+    fn opened_window_on_the_main_display_stays_where_kakaotalk_put_it() {
+        let displays = [
+            display(0.0, 0.0, 3360.0, 1890.0),
+            display(3360.0, 0.0, 2560.0, 1440.0),
+        ];
+        let main = rect(0.0, 30.0, 402.0, 1857.0);
+        let place = |window: Rect| position_on_main_display(&window, &main, &displays);
+        assert_eq!(place(rect(676.0, 435.0, 382.0, 1050.0)), None);
+        assert_eq!(place(rect(345.0, 30.0, 380.0, 1860.0)), None);
+        // Past an outer edge, but on no other display.
+        assert_eq!(place(rect(-100.0, 1700.0, 380.0, 640.0)), None);
+        // Partly on the other display: brought back whole.
+        assert_eq!(
+            place(rect(3200.0, 100.0, 380.0, 640.0)),
+            Some((402.0, 30.0))
+        );
+    }
+
+    #[test]
+    fn opened_window_placement_handles_negative_and_small_displays() {
+        // Above and left of the main display.
+        let displays = [
+            display(0.0, 0.0, 1470.0, 956.0),
+            display(-1920.0, -1080.0, 1920.0, 1080.0),
+        ];
+        let main = rect(-1900.0, -1000.0, 400.0, 800.0);
+        assert_eq!(
+            position_on_main_display(&rect(500.0, 100.0, 380.0, 640.0), &main, &displays),
+            Some((-1500.0, -1000.0))
+        );
+        // Taller than the display: the title bar stays visible.
+        assert_eq!(
+            position_on_main_display(&rect(500.0, 100.0, 380.0, 1860.0), &main, &displays),
+            Some((-1500.0, -1050.0))
+        );
+        // A main window on no known display moves nothing.
+        let nowhere = rect(9000.0, 9000.0, 400.0, 800.0);
+        let opened = rect(500.0, 100.0, 380.0, 640.0);
+        assert_eq!(position_on_main_display(&opened, &nowhere, &displays), None);
+        assert_eq!(position_on_main_display(&opened, &main, &[]), None);
     }
 
     #[test]
@@ -2261,8 +2433,8 @@ mod imp {
     use accessibility_sys::{
         kAXValueTypeCGPoint, kAXValueTypeCGSize, AXIsProcessTrusted,
         AXUIElementCopyElementAtPosition, AXUIElementCopyMultipleAttributeValues,
-        AXUIElementCreateSystemWide, AXUIElementGetPid, AXUIElementRef, AXValueGetTypeID,
-        AXValueGetValue, AXValueRef,
+        AXUIElementCreateSystemWide, AXUIElementGetPid, AXUIElementRef, AXValueCreate,
+        AXValueGetTypeID, AXValueGetValue, AXValueRef,
     };
     use anyhow::{anyhow, Context, Result};
     use core_foundation::array::{CFArray, CFArrayRef};
@@ -2766,6 +2938,56 @@ mod imp {
     }
 
     fn find_main_window(app: &AXUIElement) -> Result<AXUIElement> {
+        locate_main_window(app).map_err(|error| {
+            // A locked screen hides every window, so none of the reasons a
+            // missing one usually has applies.
+            if matches!(
+                error_code(&error),
+                None | Some(ErrorCode::MainWindowNotVisible)
+            ) && screen_locked()
+            {
+                coded(
+                    ErrorCode::ScreenLocked,
+                    "the Mac's screen is locked, so KakaoTalk's windows cannot be read",
+                )
+            } else {
+                error
+            }
+        })
+    }
+
+    /// Whether the login session's screen is locked. `false` when macOS does
+    /// not say: the key exists only while it is locked.
+    fn screen_locked() -> bool {
+        use core_foundation::dictionary::{CFDictionary, CFDictionaryRef};
+        #[link(name = "CoreGraphics", kind = "framework")]
+        extern "C" {
+            fn CGSessionCopyCurrentDictionary() -> CFDictionaryRef;
+        }
+        let session = unsafe { CGSessionCopyCurrentDictionary() };
+        if session.is_null() {
+            return false;
+        }
+        let session: CFDictionary<CFString, CFType> =
+            unsafe { CFDictionary::wrap_under_create_rule(session) };
+        session_says_locked(&session)
+    }
+
+    fn session_says_locked(
+        session: &core_foundation::dictionary::CFDictionary<CFString, CFType>,
+    ) -> bool {
+        session
+            .find(CFString::from_static_string("CGSSessionScreenIsLocked"))
+            .is_some_and(|value| {
+                value.downcast::<CFBoolean>().is_some_and(bool::from)
+                    || value
+                        .downcast::<core_foundation::number::CFNumber>()
+                        .and_then(|number| number.to_i64())
+                        .is_some_and(|number| number != 0)
+            })
+    }
+
+    fn locate_main_window(app: &AXUIElement) -> Result<AXUIElement> {
         let windows = listed_windows(app)?;
         let listed_meta: Vec<ax_tree::AxWindowSnapshot> =
             windows.iter().map(|w| window_metadata(app, w)).collect();
@@ -3537,30 +3759,65 @@ mod imp {
     }
 
     fn wait_for_user_idle() -> Result<()> {
+        wait_until_idle(hid_idle_time, "KakaoTalk was not raised").map(|_| ())
+    }
+
+    /// Time since the last key press, click or drag. Pointer movement and
+    /// scrolling do not count: neither is lost to a menu nor closes one.
+    /// Unlike [`hid_idle_time`] this also sees input injected by software,
+    /// such as a remote-control app. `None` when the times cannot be read (a
+    /// process without the window server may get zeros).
+    fn since_key_or_click() -> Option<Duration> {
+        #[link(name = "CoreGraphics", kind = "framework")]
+        extern "C" {
+            fn CGEventSourceSecondsSinceLastEventType(state: i32, event_type: u32) -> f64;
+        }
+        [
+            CGEventType::KeyDown,
+            CGEventType::FlagsChanged,
+            CGEventType::LeftMouseDown,
+            CGEventType::RightMouseDown,
+            CGEventType::OtherMouseDown,
+            CGEventType::LeftMouseDragged,
+        ]
+        .into_iter()
+        .map(|kind| unsafe {
+            CGEventSourceSecondsSinceLastEventType(
+                CGEventSourceStateID::HIDSystemState as i32,
+                kind as u32,
+            )
+        })
+        .reduce(f64::min)
+        .filter(|seconds| *seconds > 0.0)
+        .and_then(|seconds| Duration::try_from_secs_f64(seconds).ok())
+    }
+
+    /// Wait (bounded) until `idle` reaches `--wait-idle`; `refused` ends the
+    /// `user_active` message. Returns whether it had to wait.
+    fn wait_until_idle(idle: impl Fn() -> Option<Duration>, refused: &str) -> Result<bool> {
         let threshold = super::policy().wait_idle;
         let started = Instant::now();
+        let mut waited = false;
         loop {
-            match super::idle_decision(
-                hid_idle_time(),
-                threshold,
-                started.elapsed(),
-                super::MAX_IDLE_WAIT,
-            ) {
+            match super::idle_decision(idle(), threshold, started.elapsed(), super::MAX_IDLE_WAIT) {
                 super::IdleDecision::Proceed => {
-                    trace(started, "user idle; raising is allowed");
-                    return Ok(());
+                    trace(started, "user idle");
+                    return Ok(waited);
                 }
                 super::IdleDecision::TimedOut => {
                     return Err(coded(
                         ErrorCode::UserActive,
                         format!(
-                            "the keyboard or mouse stayed in use for {}s, so KakaoTalk was not raised (needs {}s idle)",
+                            "the keyboard or mouse stayed in use for {}s, so {refused} (needs {}s idle)",
                             super::MAX_IDLE_WAIT.as_secs(),
                             threshold.as_secs_f64()
                         ),
                     ));
                 }
-                super::IdleDecision::Wait => sleep(Duration::from_millis(250)),
+                super::IdleDecision::Wait => {
+                    waited = true;
+                    sleep(Duration::from_millis(250));
+                }
             }
         }
     }
@@ -4015,6 +4272,7 @@ function run(argv) {
         // Remember the user's app before anything touches KakaoTalk's menus or
         // windows (`창 > 채팅` included), so it can always be handed back.
         focus.watch();
+        let main_frame = shown_main_frame(app);
         let main_window = find_or_show_main_window(app)?;
         let snap = ensure_chatrooms_tab(&main_window)?;
         let table = snap.find_first("AXTable").ok_or_else(|| {
@@ -4102,37 +4360,148 @@ function run(argv) {
         };
         trace(started, "chat-list row chosen");
 
-        if super::policy().fallback_keys {
-            // --fallback-keys: the pre-26.9 route, which can raise KakaoTalk,
-            // so it runs only after all tree reads, behind the idle wait.
-            focus.before_raise()?;
-            if !open_via_window_menu_probe(chat_display_name, started) {
-                open_list_row(app, &main_window, &table.element, &row, focus)?;
-            }
-        } else {
-            // The row's context menu offers 채팅방 열기, which KakaoTalk 26.9
-            // performs without activating (measured). Nothing is raised; if
-            // KakaoTalk comes forward anyway, the guard hands focus back.
-            focus.watch();
-            open_row_via_context_menu(app, &row)?;
+        // Before `open_new_window` notes which windows exist: one the user opens
+        // during the wait is theirs and must not be moved.
+        if !super::policy().fallback_keys {
+            wait_for_pause_before_menu(&row, chat_display_name)?;
         }
+        let open_row = || {
+            if super::policy().fallback_keys {
+                // --fallback-keys: the pre-26.9 route, which can raise
+                // KakaoTalk, so it runs only after all tree reads, behind the
+                // idle wait.
+                focus.before_raise()?;
+                if !open_via_window_menu_probe(chat_display_name, started) {
+                    open_list_row(app, &main_window, &table.element, &row, focus)?;
+                }
+                Ok(())
+            } else {
+                // The row's context menu offers 채팅방 열기, which KakaoTalk
+                // 26.9 performs without activating (measured). Nothing is
+                // raised; if KakaoTalk comes forward anyway, the guard hands
+                // focus back.
+                focus.watch();
+                open_row_via_context_menu(app, &row)
+            }
+        };
+        let window = open_new_window(app, chat_display_name, main_frame, open_row)?
+            .ok_or_else(|| {
+                anyhow!(
+                    "exact chat window '{chat_display_name}' did not open in time (it may have opened on another Space)"
+                )
+            })?;
+        trace(started, "chat window opened from the list");
+        Ok(OpenChat {
+            window,
+            was_open: false,
+        })
+    }
 
+    /// Every route that opens a chat window goes through here: run `open`,
+    /// wait (bounded) for the window titled exactly `chat_display_name`, and
+    /// put it on the main window's display. `None` when no window came up.
+    ///
+    /// Only a window that did not exist right before `open` is moved: one the
+    /// user already had, on this Space or another, keeps its place. Placement
+    /// never fails the command and proves nothing about the recipient, which
+    /// callers verify as before.
+    fn open_new_window(
+        app: &AXUIElement,
+        chat_display_name: &str,
+        main_frame: Option<super::Rect>,
+        open: impl FnOnce() -> Result<()>,
+    ) -> Result<Option<AXUIElement>> {
+        let existing: Option<HashSet<u32>> = main_frame
+            .and_then(|_| cg_windows(app_pid(app)?))
+            .map(|windows| windows.iter().map(|window| window.id).collect());
+        open()?;
         let deadline = Instant::now() + OPEN_CHAT_TIMEOUT;
         loop {
             if let Some(window) = find_chat_window(app, chat_display_name)? {
-                trace(started, "chat window opened from the list");
-                return Ok(OpenChat {
-                    window,
-                    was_open: false,
-                });
+                if let (Some(main), Some(existing)) = (main_frame, existing) {
+                    if window_id(&window).is_some_and(|id| !existing.contains(&id)) {
+                        move_to_main_display(&window, &main);
+                    }
+                }
+                return Ok(Some(window));
             }
             if Instant::now() >= deadline {
-                anyhow::bail!(
-                    "exact chat window '{chat_display_name}' did not open in time (it may have opened on another Space)"
-                );
+                return Ok(None);
             }
             sleep(Duration::from_millis(100));
         }
+    }
+
+    /// The main window's frame, on this Space or another, when new chat
+    /// windows are to follow it. `None` for a closed or minimized one: there
+    /// is no display to follow.
+    fn shown_main_frame(app: &AXUIElement) -> Option<super::Rect> {
+        if !super::policy().open_on_main_display {
+            return None;
+        }
+        window_rect(&find_main_window(app).ok()?)
+    }
+
+    fn window_rect(window: &AXUIElement) -> Option<super::Rect> {
+        attr_as_frame(window).map(|(origin, size)| super::Rect {
+            x: origin.x,
+            y: origin.y,
+            width: size.width,
+            height: size.height,
+        })
+    }
+
+    /// Set `AXPosition` only: no raise, no resize, no Space change.
+    fn move_to_main_display(window: &AXUIElement, main: &super::Rect) {
+        let started = Instant::now();
+        let Some((x, y)) = window_rect(window)
+            .and_then(|frame| super::position_on_main_display(&frame, main, &displays()))
+        else {
+            return;
+        };
+        let point = CGPoint::new(x, y);
+        let moved = unsafe {
+            let value = AXValueCreate(kAXValueTypeCGPoint, (&point as *const CGPoint).cast());
+            !value.is_null() && {
+                let value = CFType::wrap_under_create_rule(value.cast());
+                let position: AXAttribute<CFType> = AXAttribute::new(&CFString::new("AXPosition"));
+                window.set_attribute(&position, value).is_ok()
+            }
+        };
+        trace(
+            started,
+            if moved {
+                "new chat window's position set on the main window's display"
+            } else {
+                "new chat window could not be moved; left where it opened"
+            },
+        );
+    }
+
+    /// The displays in global points, from AppKit (loaded only here).
+    fn displays() -> Vec<super::Display> {
+        extern "C" {
+            /// Writes 8 doubles per display (frame, then visible frame) and
+            /// returns how many displays were written.
+            fn openkakao_displays(out: *mut f64, capacity: i32) -> i32;
+        }
+        const CAPACITY: usize = 16;
+        let mut values = [0.0; CAPACITY * 8];
+        let count = unsafe { openkakao_displays(values.as_mut_ptr(), CAPACITY as i32) };
+        let rect = |v: &[f64]| super::Rect {
+            x: v[0],
+            y: v[1],
+            width: v[2],
+            height: v[3],
+        };
+        values
+            .chunks_exact(8)
+            .take(usize::try_from(count).unwrap_or(0))
+            .map(|v| super::Display {
+                frame: rect(&v[..4]),
+                visible: rect(&v[4..]),
+            })
+            .collect()
     }
 
     /// `--fallback-keys` only: KakaoTalk may restore an already-open chat on
@@ -4376,6 +4745,35 @@ end run
         press_row_menu_item(app, row, OPEN_CHAT_MENU_TITLES, "채팅방 열기")
     }
 
+    /// Wait for a pause in typing and clicking before a chat-list row's menu.
+    /// While the menu shows (about 0.5 s, most of it macOS closing the menu
+    /// after the press) KakaoTalk has the keyboard: keys typed then are lost,
+    /// and a click elsewhere closes the menu so that the press opens nothing
+    /// (both measured on 26.11). The list may reorder meanwhile, so the row
+    /// must still be the chat it was.
+    fn wait_for_pause_before_menu(row: &AXUIElement, chat_display_name: &str) -> Result<()> {
+        // `None` when the row is not this chat or cannot be read. The rest of
+        // the row tells same-name chats apart; a new message in the chat also
+        // changes it, which only costs a safe retry.
+        let identity = || {
+            let name = chat_list_rows(row).ok()?.pop()?.1?;
+            let summary = row_summary(row);
+            (name == chat_display_name && summary != UNREADABLE_ROW).then_some(summary)
+        };
+        let before = identity();
+        let waited = wait_until_idle(
+            || since_key_or_click().or_else(hid_idle_time),
+            "the chat was not opened",
+        )?;
+        if waited && (before.is_none() || identity() != before) {
+            return Err(coded(
+                ErrorCode::UserActive,
+                "the chat list changed while waiting for the keyboard and mouse to be idle, so nothing was opened",
+            ));
+        }
+        Ok(())
+    }
+
     /// Press one item of a chat-list row's context menu (`채팅방 열기`,
     /// `읽음 처리`), never keys or clicks; a found menu is always closed.
     fn press_row_menu_item(
@@ -4395,6 +4793,7 @@ end run
                     .map(|cell| (*cell).clone())
             })
             .unwrap_or_else(|| row.clone());
+        let shown = Instant::now();
         let Some(menu) = show_context_menu(app, &target)? else {
             let stray = if menu_still_open(app) {
                 "; a KakaoTalk menu is showing but could not be read, click elsewhere to close it (never Esc)"
@@ -4406,7 +4805,9 @@ end run
                 format!("the chat-list row's context menu did not appear to Accessibility in time{stray}"),
             ));
         };
+        trace(shown, "row menu found");
         let items = menu_items(&menu);
+        trace(shown, "row menu items read");
         let open: Vec<_> = items
             .iter()
             .filter(|(_, title)| {
@@ -4446,9 +4847,11 @@ end run
         let pressed = item
             .perform_action(&CFString::new(kAXPressAction))
             .map_err(|error| anyhow!("could not press {label}: {error:?}"));
+        trace(shown, "row menu item pressed");
         if menu_still_open(app) {
             let _ = menu.perform_action(&CFString::new("AXCancel"));
         }
+        trace(shown, "row menu closed");
         pressed
     }
 
@@ -4461,8 +4864,10 @@ end run
             Ok(window) => return Ok(window),
             Err(error) => error,
         };
-        if error_code(&error) != Some(ErrorCode::MainWindowNotVisible)
-            || !show_main_window_via_menu_bar(app)
+        if !matches!(
+            error_code(&error),
+            Some(ErrorCode::MainWindowNotVisible | ErrorCode::ScreenLocked)
+        ) || !show_main_window_via_menu_bar(app)
         {
             return Err(error);
         }
@@ -7653,6 +8058,7 @@ end run
         if find_chat_window(&app, name)?.is_some() {
             return Ok(());
         }
+        let main_frame = shown_main_frame(&app);
         let (tab, snap) = friends_tab(&app)?;
         let (search, rows) = filter_list(&tab.main, &snap, name, "AXOutline").ok_or_else(|| {
             coded(
@@ -7680,19 +8086,16 @@ end run
             .ok()
             .and_then(|c| c.iter().next().map(|c| (*c).clone()))
             .unwrap_or_else(|| (*row).clone());
-        press_menu_item_or(&app, &cell, &["채팅하기"], ErrorCode::MenuNotFound)?;
-        drop(search);
-        drop(tab);
-        let deadline = Instant::now() + OPEN_CHAT_TIMEOUT;
-        loop {
-            if find_chat_window(&app, name)?.is_some() {
-                return Ok(());
-            }
-            if Instant::now() >= deadline {
-                anyhow::bail!("KakaoTalk did not open a chat window titled '{name}' in time");
-            }
-            sleep(Duration::from_millis(100));
+        let opened = open_new_window(&app, name, main_frame, || {
+            press_menu_item_or(&app, &cell, &["채팅하기"], ErrorCode::MenuNotFound)?;
+            drop(search);
+            drop(tab);
+            Ok(())
+        })?;
+        if opened.is_none() {
+            anyhow::bail!("KakaoTalk did not open a chat window titled '{name}' in time");
         }
+        Ok(())
     }
 
     /// `ax-friend`: read a friend's 친구 정보, and with `memo` / `rename` set
@@ -8796,14 +9199,15 @@ end run
     /// (main window → chatrooms tab → AXTable → AXRow), but only reads each
     /// row instead of selecting it — so nothing is opened and no unread state
     /// changes. Rows with no readable name are skipped.
-    pub fn scrape_chat_list() -> Result<Vec<ChatListRow>> {
+    ///
+    /// `limit` reads only the first that many rows; the flag says whether
+    /// there are more.
+    pub fn scrape_chat_list(limit: Option<usize>) -> Result<(Vec<ChatListRow>, bool)> {
         let pid = find_kakaotalk_pid()?;
         ensure_ax_permission()?;
         let app = bounded_application(pid)?;
         let main_window = find_main_window(&app)?;
-        // Only an exceeded snapshot budget fails here.
-        let snap = ensure_chatrooms_tab(&main_window)
-            .map_err(|error| coded(ErrorCode::ChatListTimeout, format!("{error:#}")))?;
+        let snap = ensure_chatrooms_tab(&main_window).map_err(chat_list_timeout)?;
         let table = snap
             .find_first("AXTable")
             .ok_or_else(|| anyhow!("could not find chat list table in KakaoTalk's AX tree"))?;
@@ -8812,16 +9216,24 @@ end run
             started_at: Instant::now(),
             reads: 0,
         };
-        let rows = ax_tree::read_chat_list(&mut source, &table.element);
+        let read = ax_tree::read_chat_list(&mut source, &table.element, limit);
         trace(
             source.started_at,
             &format!(
                 "chat list: {} chats in {} reads",
-                rows.as_ref().map_or(0, Vec::len),
+                read.as_ref().map_or(0, |(rows, _)| rows.len()),
                 source.reads
             ),
         );
-        Ok(rows?.into_iter().map(list_row).collect())
+        let (rows, truncated) = read?;
+        Ok((rows.into_iter().map(list_row).collect(), truncated))
+    }
+
+    /// Finding the chat list fails only when a window snapshot runs over its
+    /// budget, which has no code of its own because other commands also take
+    /// snapshots after a send.
+    fn chat_list_timeout(error: anyhow::Error) -> anyhow::Error {
+        coded(ErrorCode::ChatListTimeout, format!("{error:#}"))
     }
 
     /// The running KakaoTalk's chat list, within one snapshot's time limit.
@@ -8890,10 +9302,12 @@ end run
         }
     }
 
+    const UNREADABLE_ROW: &str = "(row could not be read)";
+
     /// What tells same-name rows apart for a human: time, preview, pin.
     fn row_summary(row: &AXUIElement) -> String {
         let Ok(node) = snapshot(row) else {
-            return "(row could not be read)".to_string();
+            return UNREADABLE_ROW.to_string();
         };
         // 26.11 says it in the time label ("어제, 핀 설정됨").
         let pinned = node.any(&|n: &AxNode| {
@@ -9403,7 +9817,10 @@ end run
                 return checks;
             }
             Err(error) => {
-                checks.push(check("KakaoTalk sign-in", Pass, "signed in", None));
+                // Behind a locked screen the sign-in window is hidden too.
+                if error_code(&error) != Some(ErrorCode::ScreenLocked) {
+                    checks.push(check("KakaoTalk sign-in", Pass, "signed in", None));
+                }
                 let mut main = failed("Main window", &error);
                 let visible = app.windows().map(|windows| windows.len()).unwrap_or(0);
                 if let Some((total, onscreen)) = cg_window_counts(pid) {
@@ -9688,6 +10105,37 @@ end run
             // AX/CGEvent automation tools (also what kakaocli's AXHelpers uses).
             assert_eq!(RETURN_KEYCODE, 36);
         }
+
+        #[test]
+        fn an_exceeded_snapshot_budget_in_ax_chats_is_chat_list_timeout() {
+            let mut budget = SnapshotBudget::new();
+            budget.exhausted = true;
+            let error = chat_list_timeout(budget.check().unwrap_err());
+            assert_eq!(error_code(&error), Some(ErrorCode::ChatListTimeout));
+            assert!(error.to_string().contains("safety budget"));
+        }
+
+        #[test]
+        fn only_an_explicit_key_says_the_screen_is_locked() {
+            use core_foundation::dictionary::CFDictionary;
+            use core_foundation::number::CFNumber;
+            let session = |pairs: &[(&'static str, CFType)]| {
+                let pairs: Vec<(CFString, CFType)> = pairs
+                    .iter()
+                    .map(|(key, value)| (CFString::from_static_string(key), value.clone()))
+                    .collect();
+                session_says_locked(&CFDictionary::from_CFType_pairs(&pairs))
+            };
+            let key = "CGSSessionScreenIsLocked";
+            assert!(!session(&[]));
+            assert!(!session(&[(
+                "kCGSSessionOnConsoleKey",
+                CFBoolean::true_value().as_CFType()
+            )]));
+            assert!(!session(&[(key, CFBoolean::false_value().as_CFType())]));
+            assert!(session(&[(key, CFBoolean::true_value().as_CFType())]));
+            assert!(session(&[(key, CFNumber::from(1).as_CFType())]));
+        }
     }
 } // mod imp
 
@@ -9909,7 +10357,7 @@ mod stub {
         pub unread_unparsed: bool,
     }
 
-    pub fn scrape_chat_list() -> Result<Vec<ChatListRow>> {
+    pub fn scrape_chat_list(_limit: Option<usize>) -> Result<(Vec<ChatListRow>, bool)> {
         Err(anyhow!(
             "ax-watch (AX automation) is only supported on macOS"
         ))

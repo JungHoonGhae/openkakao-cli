@@ -117,8 +117,8 @@ pub fn cmd_ax_watch(options: AxWatchOptions) -> Result<()> {
             options.interval_secs
         );
         loop {
-            match ax_send::scrape_chat_list() {
-                Ok(rows) => {
+            match ax_send::scrape_chat_list(None) {
+                Ok((rows, _)) => {
                     let unparsed = rows.iter().filter(|row| row.unread_unparsed).count();
                     if let Some(warning) = openkakao_cli::ax_tree::unparsed_unread_warning(unparsed)
                         .filter(|_| !warned)

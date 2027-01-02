@@ -7,9 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **`ax-chats --limit <N>`** reads only the chat list's first N rows, in KakaoTalk's order (pinned chats first), so the time depends on N and not on how many chats there are. With `--unread` it lists the unread chats among those N rows. When more rows follow, the last line says so; with `--json`, the new fields `limit` and `truncated` do. Without `--limit` the output is unchanged.
+- **`screen_locked`** is the error code when KakaoTalk's main window cannot be found because the Mac's screen is locked; it used to be `main_window_not_visible`. `doctor` reports it too.
+
 ### Fixed
 - `ax-chats`, `ax-chats --unread` and `ax-watch` ask KakaoTalk for a third as much per chat-list row, so a list with hundreds of chats is less likely to run out of time while the window is on another desktop. They request only the four attributes they use instead of eleven, skip what is not a chat (columns, anything below a text), and no longer read the whole friends list first when that tab was showing. The output is unchanged.
 - When KakaoTalk still answers too slowly, they fail with the new error code `chat_list_timeout` and what to do, instead of `unclassified`. A row KakaoTalk did not answer for in time is now this error too; it used to be left out silently.
+
+## [2.1.0] - 2027-01-01
+
+### Added
+- **A chat that openkakao-cli opens goes to the display KakaoTalk's main window is on.** With two displays, `--open-if-needed` (every command) and `ax-friend --open-chat` could open the chat on the display you were working on. A window that opens elsewhere is now moved beside the main window, whole on that display. Its size does not change and KakaoTalk is not activated. Only a window the command itself opened moves, never one that was already open; a window that KakaoTalk already put on that display stays where it is, and so does every window when the main window was closed. If the move fails, the command goes on. `[ax] open_on_main_display = false` turns it off.
+
+### Fixed
+- **Opening a closed chat no longer swallows what you are typing.** `--open-if-needed` opens the chat from its row's context menu, and while that menu shows (about half a second) macOS gives KakaoTalk the keyboard: keys typed then were lost (they did not reach KakaoTalk either), and a click elsewhere closed the menu so that no chat opened and the command failed after 5 s. The menu now waits until nobody has typed or clicked for `--wait-idle` seconds (`[ax] wait_idle_secs`, default 2, 0 disables); moving the pointer does not count. After 60 s it stops with `user_active` and nothing is opened. If the chat list changed during the wait, it stops the same way instead of opening another chat.
+
+### Notes
+- The desktop (Space) cannot be chosen: macOS puts a new window on the desktop in view, and no public API moves another app's window to another one. When the main window is on another desktop, the chat still opens on the one in view, on the main window's display.
 
 ## [2.0.0] - 2026-12-30
 

@@ -12,6 +12,7 @@ pub enum ErrorCode {
     KakaotalkNotRunning,
     KakaotalkSignedOut,
     MainWindowNotVisible,
+    ScreenLocked,
     MainWindowMinimized,
     NotOnAllSpaces,
     ChatListUnavailable,
@@ -50,6 +51,7 @@ impl ErrorCode {
             Self::KakaotalkNotRunning => "kakaotalk_not_running",
             Self::KakaotalkSignedOut => "kakaotalk_signed_out",
             Self::MainWindowNotVisible => "main_window_not_visible",
+            Self::ScreenLocked => "screen_locked",
             Self::MainWindowMinimized => "main_window_minimized",
             Self::NotOnAllSpaces => "kakaotalk_not_on_all_spaces",
             Self::ChatListUnavailable => "chat_list_unavailable",
@@ -103,7 +105,11 @@ impl ErrorCode {
                  client) has run while it was showing: view that desktop once, then re-run from \
                  anywhere. Only if `openkakao-cli doctor` says this macOS lacks that lookup, \
                  assign KakaoTalk to All Desktops: `openkakao-cli init --all-spaces` (Dock → \
-                 Options → Assign To → All Desktops)."
+                 Options → Assign To → All Desktops). If the display is asleep, wake it and re-run."
+            }
+            Self::ScreenLocked => {
+                "Unlock the Mac (log in at its screen), then re-run. While the screen is locked, \
+                 macOS shows KakaoTalk's windows to no other app."
             }
             Self::MainWindowMinimized => {
                 "Un-minimize KakaoTalk's main window yourself (click its Dock icon); restoring it \
@@ -118,7 +124,8 @@ impl ErrorCode {
                 "Switch KakaoTalk's main window to the Chats tab and re-run `openkakao-cli doctor`."
             }
             Self::ChatListTimeout => {
-                "Nothing was changed and no partial list was returned. Re-run once; if it happens \
+                "Nothing was changed and no partial list was returned. `ax-chats --limit <N>` \
+                 reads only the first N rows. Otherwise re-run once; if it happens \
                  again, show KakaoTalk's main window on the desktop you are viewing and re-run. \
                  For one chat, `openkakao-cli ax-read \"<exact chat name>\"` does not read the \
                  list while that chat's window is open. OPENKAKAO_CLI_DEBUG=1 prints how many \
@@ -204,8 +211,8 @@ impl ErrorCode {
                 "The keyboard, the mouse or a KakaoTalk menu was in use, so nothing was pressed and \
                  KakaoTalk was not raised. Retry once the keyboard and mouse have been idle for a few \
                  seconds; a KakaoTalk menu left open closes with a click elsewhere (never Esc). \
-                 --wait-idle <secs> (0 disables it) only changes the wait before a --fallback-keys \
-                 route raises KakaoTalk."
+                 --wait-idle <secs> (0 disables it) only changes the wait before a closed chat is \
+                 opened or a --fallback-keys route raises KakaoTalk."
             }
             Self::AxSendDisabled => {
                 "Run `openkakao-cli init --allow-chat \"<exact chat name>\"`, or set \
@@ -394,6 +401,8 @@ mod coded_tests {
         assert!(ErrorCode::MainWindowNotVisible
             .fix()
             .contains("All Desktops"));
+        assert_eq!(ErrorCode::ScreenLocked.as_str(), "screen_locked");
+        assert!(ErrorCode::ScreenLocked.fix().contains("Unlock"));
         assert!(ErrorCode::ChatNotFound.fix().contains("repaints"));
         assert_eq!(
             ErrorCode::ChatWindowOnOtherSpace.as_str(),

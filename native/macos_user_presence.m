@@ -92,3 +92,30 @@ int openkakao_authenticate_device_owner(const char *reason_utf8) {
         return authenticated ? 0 : 2;
     }
 }
+
+// Each display's frame and visible frame (without the menu bar and the Dock)
+// in global top-left points, 8 doubles per display. AppKit is loaded here and
+// not linked, so only a command that places a window pays for it.
+int openkakao_displays(double *out, int capacity) {
+    @autoreleasepool {
+        [[NSBundle bundleWithPath:@"/System/Library/Frameworks/AppKit.framework"] load];
+        NSArray *screens = [NSClassFromString(@"NSScreen") valueForKey:@"screens"];
+        // Cocoa's origin is the bottom-left of the first screen.
+        CGFloat top = NSMaxY([[screens.firstObject valueForKey:@"frame"] rectValue]);
+        int count = 0;
+        for (id screen in screens) {
+            if (count == capacity) {
+                break;
+            }
+            for (NSString *key in @[ @"frame", @"visibleFrame" ]) {
+                NSRect rect = [[screen valueForKey:key] rectValue];
+                *out++ = rect.origin.x;
+                *out++ = top - NSMaxY(rect);
+                *out++ = rect.size.width;
+                *out++ = rect.size.height;
+            }
+            count++;
+        }
+        return count;
+    }
+}

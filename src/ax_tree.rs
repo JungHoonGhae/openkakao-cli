@@ -840,19 +840,23 @@ pub trait ChatListSource {
 /// node is all Accessibility offers, so only the list is walked (no columns,
 /// nothing below a text) and only what [`chat_row`] uses is requested. When
 /// time runs out this is an error, never a shorter list.
+///
+/// With `limit`, only the first that many rows are read, and the flag says
+/// whether rows were left unread below them.
 pub fn read_chat_list<S: ChatListSource>(
     source: &mut S,
     table: &S::Element,
-) -> Result<Vec<ChatListRowData>> {
+    limit: Option<usize>,
+) -> Result<(Vec<ChatListRowData>, bool)> {
     let timed_out = |done: usize, total: usize| {
         coded(
             ErrorCode::ChatListTimeout,
             format!(
-                "KakaoTalk answered too slowly to read its whole chat list ({done} of {total} rows read); refusing to return part of it"
+                "KakaoTalk answered too slowly to read its chat list ({done} of {total} rows read); refusing to return part of it"
             ),
         )
     };
-    let rows = match source.read(table, &["AXRows"]) {
+    let mut rows = match source.read(table, &["AXRows"]) {
         Ok(node) => node.children,
         Err(ChatListReadError::NoAnswer) => {
             return Err(coded(
@@ -867,13 +871,15 @@ pub fn read_chat_list<S: ChatListSource>(
             ))
         }
     };
+    let truncated = limit.is_some_and(|limit| rows.len() > limit);
+    rows.truncate(limit.unwrap_or(usize::MAX));
     let mut chats = Vec::new();
     for (done, row) in rows.iter().enumerate() {
         let node = read_row_node(source, row, &["AXChildren"], 0)
             .ok_or_else(|| timed_out(done, rows.len()))?;
         chats.extend(chat_row(&node));
     }
-    Ok(chats)
+    Ok((chats, truncated))
 }
 
 /// `element` and what is below it, or `None` when it could not be read in time.
