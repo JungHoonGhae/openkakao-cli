@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.2.0] - 2027-01-02
 
 ### Added
 - **`ax-chats --limit <N>`** reads only the chat list's first N rows, in KakaoTalk's order (pinned chats first), so the time depends on N and not on how many chats there are. With `--unread` it lists the unread chats among those N rows. When more rows follow, the last line says so; with `--json`, the new fields `limit` and `truncated` do. Without `--limit` the output is unchanged.
