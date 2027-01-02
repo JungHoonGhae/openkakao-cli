@@ -7,6 +7,11 @@ description: Release notes for OpenKakao.
 
 This page highlights major releases. Every release, including v1.5 through v1.10, is in [`CHANGELOG.md`](https://github.com/JungHoonGhae/openkakao-cli/blob/main/CHANGELOG.md).
 
+## v2.2.0
+
+- **`ax-chats --limit <N>` reads only the first N rows of the chat list** (pinned chats first) and says when more follow. With `--unread`, it lists the unread chats among those rows.
+- Two new error codes: `chat_list_timeout` when the chat list cannot be read in time, and `screen_locked` when the main window cannot be found because the screen is locked. With hundreds of chats on a busy Mac, reading the whole list can still time out; use `--limit` then.
+
 ## v2.1.0
 
 - **With several displays, a chat opened by `--open-if-needed` or `ax-friend --open-chat` goes to the display KakaoTalk's main window is on.** Windows already open never move. `[ax] open_on_main_display = false` turns it off.
